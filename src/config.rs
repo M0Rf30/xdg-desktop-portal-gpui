@@ -392,7 +392,10 @@ struct Mandara {
 fn parse_mandara_config(text: &str) -> Option<(Option<u32>, Option<bool>, Option<bool>)> {
     let table: toml::Table = text.parse().ok()?;
     let theme = table.get("theme").and_then(toml::Value::as_table);
-    let scheme = match theme?.get("mode").and_then(toml::Value::as_str) {
+    let scheme = match theme
+        .and_then(|t| t.get("mode"))
+        .and_then(toml::Value::as_str)
+    {
         Some("dark") => Some(1),
         Some("light") => Some(2),
         _ => None,
@@ -846,6 +849,10 @@ mod tests {
             Some((None, None, None))
         );
         assert_eq!(parse_mandara_config("[theme\n"), None);
+        assert_eq!(
+            parse_mandara_config("[motion]\nreduce_motion = true\n"),
+            Some((None, None, Some(true)))
+        );
 
         let css = "@define-color accent_bg_color #111111;\n@define-color accent_color #d8bafb;\n";
         assert_eq!(accent_from_css(css), hex_color("#d8bafb"));

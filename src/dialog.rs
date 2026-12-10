@@ -11,6 +11,8 @@
 //! panel ground, 12 px of padding at the desktop's text size, a title in the title size, the
 //! sections 12 px apart, and a footer of outlined buttons, the answer last.
 
+use std::sync::{Arc, Mutex};
+
 use futures::channel::oneshot;
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext, Bounds, Context, Div, FocusHandle,
@@ -76,19 +78,35 @@ impl Options {
     }
 }
 
-/// Closes the window when dropped, so a cancelled request takes its dialog with it.
+/// Where a dialog window is in its life, shared between the request and the main thread.
+#[derive(Default)]
+struct Lifecycle {
+    /// The request went away, possibly before the window existed.
+    cancelled: bool,
+    window: Option<AnyWindowHandle>,
+}
+
+/// Closes the window when dropped, so a cancelled request takes its dialog with it. Created
+/// before the window is opened: if the request is dropped while the open job is still in
+/// flight, the job sees `cancelled` and closes the window itself.
 struct CloseOnDrop {
     ui: Ui,
-    window: AnyWindowHandle,
+    state: Arc<Mutex<Lifecycle>>,
 }
 
 impl Drop for CloseOnDrop {
     fn drop(&mut self) {
-        let window = self.window;
-        self.ui.run(move |cx| {
-            // Already closed when the user answered.
-            let _ = window.update(cx, |_, window, _| window.remove_window());
-        });
+        let window = {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.cancelled = true;
+            state.window
+        };
+        if let Some(window) = window {
+            self.ui.run(move |cx| {
+                // Already closed when the user answered.
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+            });
+        }
     }
 }
 
@@ -108,7 +126,12 @@ where
     T: Send + 'static,
 {
     let (tx, rx) = oneshot::channel();
-    let window = ui
+    let state = Arc::new(Mutex::new(Lifecycle::default()));
+    let _close = CloseOnDrop {
+        ui: ui.clone(),
+        state: state.clone(),
+    };
+    let opened = ui
         .call(move |cx| {
             // Lengths are written at a 16 px rem; the window's rem follows the desktop's text
             // size (skwir's `Sizes::rem`), so the window grows or shrinks with it.
@@ -140,20 +163,26 @@ where
             });
             match opened {
                 Ok(handle) => {
+                    let handle = AnyWindowHandle::from(handle);
+                    let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+                    if state.cancelled {
+                        let _ = handle.update(cx, |_, window, _| window.remove_window());
+                        return false;
+                    }
+                    state.window = Some(handle);
                     cx.activate(true);
-                    Some(AnyWindowHandle::from(handle))
+                    true
                 }
                 Err(e) => {
                     log::error!("cannot open a dialog window: {e}");
-                    None
+                    false
                 }
             }
         })
-        .await?;
-    let _close = CloseOnDrop {
-        ui: ui.clone(),
-        window,
-    };
+        .await;
+    if !opened {
+        return None;
+    }
     rx.await.ok()
 }
 

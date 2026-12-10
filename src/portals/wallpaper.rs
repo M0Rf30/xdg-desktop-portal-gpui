@@ -7,6 +7,8 @@
 
 use std::{
     collections::HashMap,
+    io::{Read, Seek, SeekFrom},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -140,16 +142,79 @@ fn backgrounds_dir() -> std::io::Result<PathBuf> {
     Ok(data.join("backgrounds"))
 }
 
-/// Copies `source` into `dir` and returns the copy. An existing file of the same name and
-/// content is reused; one with different content gets a numeric suffix.
+/// Largest picture accepted as a wallpaper.
+const MAX_PICTURE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Whether `head` (the first bytes of a file) carries a known image signature.
+fn is_image(head: &[u8]) -> bool {
+    if head.starts_with(b"\x89PNG\r\n\x1a\n")
+        || head.starts_with(&[0xff, 0xd8, 0xff])
+        || head.starts_with(b"GIF87a")
+        || head.starts_with(b"GIF89a")
+        || head.starts_with(&[0xff, 0x0a])
+        || head.starts_with(&[
+            0, 0, 0, 0x0c, b'J', b'X', b'L', b' ', 0x0d, 0x0a, 0x87, 0x0a,
+        ])
+    {
+        return true;
+    }
+    if head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP" {
+        return true;
+    }
+    if head.len() >= 12 && &head[4..8] == b"ftyp" && matches!(&head[8..12], b"avif" | b"avis") {
+        return true;
+    }
+    let text = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
+    let text = text.trim_ascii_start();
+    text.starts_with(b"<?xml") || text.starts_with(b"<svg") || text.starts_with(b"<!--")
+}
+
+/// Whether the two open files hold the same bytes; `len` is their shared length.
+fn same_content(mut a: impl Read, mut b: impl Read) -> std::io::Result<bool> {
+    let (mut buf_a, mut buf_b) = ([0u8; 64 * 1024], [0u8; 64 * 1024]);
+    loop {
+        let n = a.read(&mut buf_a)?;
+        if n == 0 {
+            return Ok(b.read(&mut buf_b)? == 0);
+        }
+        if b.read_exact(&mut buf_b[..n]).is_err() || buf_a[..n] != buf_b[..n] {
+            return Ok(false);
+        }
+    }
+}
+
+/// Copies `source` into `dir` and returns the copy. `source` must be a regular image file
+/// of at most [`MAX_PICTURE_BYTES`]. An existing file of the same name and content is
+/// reused; one with different content gets a numeric suffix. New files are private (0600).
 fn store(source: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+    let invalid = |msg: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg.to_owned());
+    let mut input = std::fs::File::open(source)?;
+    let meta = input.metadata()?;
+    if !meta.is_file() {
+        return Err(invalid("not a regular file"));
+    }
+    let len = meta.len();
+    if len > MAX_PICTURE_BYTES {
+        return Err(invalid("picture is too large"));
+    }
+    let mut head = [0u8; 512];
+    let mut filled = 0;
+    while filled < head.len() {
+        let n = input.read(&mut head[filled..])?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    if !is_image(&head[..filled]) {
+        return Err(invalid("not a recognised image"));
+    }
     std::fs::create_dir_all(dir)?;
     let stem = source
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("wallpaper");
     let ext = source.extension().and_then(|s| s.to_str());
-    let content = std::fs::read(source)?;
     for n in 0.. {
         let name = match (n, ext) {
             (0, Some(ext)) => format!("{stem}.{ext}"),
@@ -158,12 +223,35 @@ fn store(source: &Path, dir: &Path) -> std::io::Result<PathBuf> {
             (n, None) => format!("{stem}-{n}"),
         };
         let candidate = dir.join(name);
-        match std::fs::read(&candidate) {
-            Ok(existing) if existing == content => return Ok(candidate),
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::write(&candidate, &content)?;
+        input.seek(SeekFrom::Start(0))?;
+        let created = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&candidate);
+        match created {
+            Ok(mut out) => {
+                let copied = std::io::copy(&mut (&mut input).take(MAX_PICTURE_BYTES + 1), &mut out);
+                if !matches!(copied, Ok(c) if c <= MAX_PICTURE_BYTES) {
+                    drop(out);
+                    let _ = std::fs::remove_file(&candidate);
+                    return Err(copied
+                        .err()
+                        .unwrap_or_else(|| invalid("picture is too large")));
+                }
                 return Ok(candidate);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let Ok(existing) = std::fs::File::open(&candidate) else {
+                    continue;
+                };
+                if existing
+                    .metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() == len)
+                    && same_content(&input, &existing)?
+                {
+                    return Ok(candidate);
+                }
             }
             Err(e) => return Err(e),
         }
@@ -324,6 +412,8 @@ impl Render for Preview {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     #[test]
@@ -342,14 +432,43 @@ mod tests {
         let src = dir.join("src");
         std::fs::create_dir_all(&src).expect("dir");
         let (a, b) = (src.join("pic.png"), dir.join("pic.png"));
-        std::fs::write(&a, b"one").expect("write");
-        std::fs::write(&b, b"two").expect("write");
+        std::fs::write(&a, b"\x89PNG\r\n\x1a\none").expect("write");
+        std::fs::write(&b, b"\x89PNG\r\n\x1a\ntwo").expect("write");
         let out = dir.join("out");
         let first = store(&a, &out).expect("store");
         assert_eq!(store(&a, &out).expect("again"), first);
         let second = store(&b, &out).expect("store");
         assert_ne!(first, second);
-        assert_eq!(std::fs::read(second).expect("read"), b"two");
+        assert_eq!(
+            std::fs::read(&second).expect("read"),
+            b"\x89PNG\r\n\x1a\ntwo"
+        );
+        let mode = std::fs::metadata(&second)
+            .expect("meta")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn store_rejects_non_images_and_directories() {
+        let dir = std::env::temp_dir().join(format!("xdpg-wall-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let text = dir.join("notes.png");
+        std::fs::write(&text, b"just text").expect("write");
+        assert!(store(&text, &dir.join("out")).is_err());
+        assert!(store(&dir, &dir.join("out")).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn image_signatures() {
+        assert!(is_image(b"RIFF\0\0\0\0WEBPVP8 "));
+        assert!(is_image(b"\0\0\0\x1cftypavif"));
+        assert!(is_image(b"GIF89a"));
+        assert!(is_image(b" <svg/>"));
+        assert!(!is_image(b"#!/bin/sh\n"));
+        assert!(!is_image(b""));
     }
 }

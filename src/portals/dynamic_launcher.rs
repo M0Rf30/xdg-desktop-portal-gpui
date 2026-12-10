@@ -22,7 +22,7 @@ use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant};
 use crate::{
     bridge::{Ui, unblock},
     desktop,
-    dialog::{self, Cancel, Confirm, Reply},
+    dialog::{self, Cancel, Reply},
     input::{self, InputState},
     request::{self, Response, Results},
     theme::Theme,
@@ -331,7 +331,6 @@ impl Render for Install {
 
         dialog::root(&self.focus, &t)
             .on_action(cx.listener(|this, _: &Cancel, window, _| this.reply.cancel(window)))
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
             .child(dialog::header(None, title, subtitle, &t))
             .child(dialog::body().child(card))
             .child(

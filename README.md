@@ -69,12 +69,13 @@ optional; see [`data/config.toml`](data/config.toml) for the commented example.
 ## Development
 
 ```sh
-just run     # replaces the running backend with a debug-logging build
+just run     # replaces the running backend, with debug logging
 just check   # clippy, warnings as errors
 just test
 ```
 
-Building needs the libraries GPUI links: wayland, libxkbcommon, fontconfig and a Vulkan loader.
+Building needs the libraries GPUI links: wayland, libxkbcommon (with its X11 part), libxcb, fontconfig and a Vulkan
+loader with a driver.
 
 ## License
 

@@ -396,7 +396,9 @@ impl Render for Prompt {
         };
         dialog::root(&self.focus, &t)
             .on_action(cx.listener(|this, _: &Cancel, window, _| this.reply.cancel(window)))
-            .on_action(cx.listener(|this, _: &Confirm, window, _| this.reply.send(ALLOW, window)))
+            .on_action(
+                cx.listener(|this, _: &Confirm, window, _| this.reply.send(ALLOW_ONCE, window)),
+            )
             .child(dialog::header(
                 Some(icon),
                 title,

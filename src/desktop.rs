@@ -287,12 +287,44 @@ pub fn set_default(mime: &str, id: &str) -> std::io::Result<()> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no HOME"))?;
-    let path = config_home.join("mimeapps.list");
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    std::fs::create_dir_all(&config_home)?;
-    let tmp = path.with_extension("list.tmp");
-    std::fs::write(&tmp, with_default(&text, mime, &format!("{id}.desktop")))?;
-    std::fs::rename(tmp, path)
+    set_default_in(&config_home, mime, id)
+}
+
+/// [`set_default`] for the config directory `config_home`.
+fn set_default_in(config_home: &Path, mime: &str, id: &str) -> std::io::Result<()> {
+    let link = config_home.join("mimeapps.list");
+    let text = match std::fs::read_to_string(&link) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    std::fs::create_dir_all(config_home)?;
+    // A symlinked list (dotfile managers) is updated in place, not replaced by a plain file.
+    let path = match std::fs::canonicalize(&link) {
+        Ok(real) => real,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => link,
+        Err(e) => return Err(e),
+    };
+    let updated = with_default(&text, mime, &format!("{id}.desktop"));
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let tmp = path.with_extension(format!("list.{}.{nanos}.tmp", std::process::id()));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    let written = std::io::Write::write_all(&mut file, updated.as_bytes()).and_then(|()| {
+        if let Ok(meta) = std::fs::metadata(&path) {
+            file.set_permissions(meta.permissions())?;
+        }
+        drop(file);
+        std::fs::rename(&tmp, &path)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// `text` with `mime=desktop_file` as the only entry for `mime` in `[Default Applications]`.
@@ -368,5 +400,26 @@ mod tests {
                 PathBuf::from("/a/kde/foo/bar.desktop"),
             ]
         );
+    }
+
+    #[test]
+    fn set_default_writes_through_a_symlink_and_leaves_no_temp_file() {
+        let dir = std::env::temp_dir().join(format!("xdpg-mime-{}", std::process::id()));
+        let real = dir.join("dotfiles");
+        let config = dir.join("config");
+        std::fs::create_dir_all(&real).expect("dir");
+        std::fs::create_dir_all(&config).expect("dir");
+        std::fs::write(real.join("mimeapps.list"), "[Default Applications]\n").expect("write");
+        std::os::unix::fs::symlink(real.join("mimeapps.list"), config.join("mimeapps.list"))
+            .expect("link");
+        set_default_in(&config, "text/plain", "z").expect("set");
+        assert!(config.join("mimeapps.list").is_symlink());
+        assert_eq!(
+            std::fs::read_to_string(real.join("mimeapps.list")).expect("read"),
+            "[Default Applications]\ntext/plain=z.desktop;\n"
+        );
+        assert_eq!(std::fs::read_dir(&real).expect("ls").count(), 1);
+        assert_eq!(std::fs::read_dir(&config).expect("ls").count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

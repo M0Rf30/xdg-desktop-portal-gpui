@@ -462,10 +462,15 @@ async fn run_monitor(
                 });
             }
             Event::Shutdown(false) => {
+                generation += 1;
                 lock(&hub.state).phase = Phase::Running;
                 hub.broadcast().await;
             }
-            Event::Command(Command::GraceOver(g)) if g != generation => continue,
+            Event::Command(Command::GraceOver(g))
+                if g != generation || lock(&hub.state).phase != Phase::QueryEnd =>
+            {
+                continue;
+            }
             Event::Command(Command::GraceOver(_)) => finish(hub, &mut delay).await,
             Event::Command(Command::Answered) => {
                 let done = {

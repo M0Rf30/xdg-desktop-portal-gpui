@@ -11,10 +11,11 @@ mod job;
 
 use std::{
     collections::{BTreeMap, HashMap},
-    fs::File,
+    fs::{File, OpenOptions},
     hash::{BuildHasher, Hasher},
     io,
-    os::fd::OwnedFd,
+    os::{fd::OwnedFd, unix::fs::OpenOptionsExt},
+    path::Path,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -211,7 +212,12 @@ async fn ask(
     has_selected_pages: bool,
 ) -> Option<Job> {
     let listing = unblock(cups::list).await;
-    let requester = (!app_id.is_empty()).then(|| desktop::app_info(app_id).name);
+    let requester = if app_id.is_empty() {
+        None
+    } else {
+        let id = app_id.to_owned();
+        Some(unblock(move || desktop::app_info(&id).name).await)
+    };
     let spec = Spec {
         title,
         requester,
@@ -239,14 +245,37 @@ fn submit(job: &Job, title: &str, fd: OwnedFd) -> Result<(), String> {
             cups::print(&args, fd)
         }
         Destination::File { path, .. } => {
-            let mut source = File::from(fd);
-            let result = File::create(path).and_then(|mut out| io::copy(&mut source, &mut out));
-            result.map(|_| ()).map_err(|e| {
-                let _ = std::fs::remove_file(path);
-                format!("cannot write {}: {e}", path.display())
-            })
+            write_output(path, fd).map_err(|e| format!("cannot write {}: {e}", path.display()))
         }
     }
+}
+
+/// Copies the document in `fd` to `path`. The dialog already warned that an existing file is
+/// replaced, so one is truncated; a new file is private (0600) and removed again when the copy
+/// fails. A file that was not created here is never deleted. Blocking.
+fn write_output(path: &Path, fd: OwnedFd) -> io::Result<()> {
+    let _ = nix::unistd::lseek(&fd, 0, nix::unistd::Whence::SeekSet);
+    let mut source = File::from(fd);
+    let (mut out, created) = match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Ok(file) => (file, true),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (
+            OpenOptions::new().write(true).truncate(true).open(path)?,
+            false,
+        ),
+        Err(e) => return Err(e),
+    };
+    io::copy(&mut source, &mut out)
+        .map(|_| ())
+        .inspect_err(|_| {
+            if created {
+                let _ = std::fs::remove_file(path);
+            }
+        })
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Print")]
@@ -355,6 +384,52 @@ impl Portal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn source(text: &str) -> OwnedFd {
+        use std::io::{Seek, Write};
+        let mut f = tempfile_in_tmp();
+        f.write_all(text.as_bytes()).unwrap();
+        f.seek(io::SeekFrom::End(0)).unwrap();
+        f.into()
+    }
+
+    fn tempfile_in_tmp() -> File {
+        let dir = std::env::temp_dir().join(format!("xdpg-src-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{:?}", std::thread::current().id()).replace(['(', ')'], ""));
+        let f = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        f
+    }
+
+    #[test]
+    fn output_is_private_and_copied_from_the_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("xdpg-out-new-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        write_output(&path, source("hello")).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn existing_output_is_replaced_not_removed() {
+        let path = std::env::temp_dir().join(format!("xdpg-out-old-{}", std::process::id()));
+        std::fs::write(&path, "a much longer previous content").unwrap();
+        write_output(&path, source("new")).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        std::fs::remove_file(&path).unwrap();
+    }
 
     #[test]
     fn mnemonics_are_stripped_from_the_accept_label() {

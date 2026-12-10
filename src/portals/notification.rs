@@ -75,7 +75,6 @@ const BUTTON_PURPOSES: &[&str] = &[
     "call.hang-up",
     "call.enable-speakerphone",
     "call.disable-speakerphone",
-    "system.custom-alert",
 ];
 
 /// What the server reports when the user acts on a notification.
@@ -602,6 +601,10 @@ fn prepare(
     }
     let buttons = get("buttons").map(parse_buttons).unwrap_or_default();
     for (i, button) in buttons.into_iter().enumerate() {
+        // A custom alert is a sound request for the server, not a button.
+        if button.purpose.as_deref() == Some("system.custom-alert") {
+            continue;
+        }
         let reply = button.purpose.as_deref() == Some(REPLY_PURPOSE);
         let key = if reply {
             if !server.inline_reply || map.contains_key(REPLY_KEY) {
@@ -611,11 +614,13 @@ fn prepare(
         } else {
             format!("button-{i}")
         };
-        let label = button
+        let Some(label) = button
             .label
             .filter(|l| !l.is_empty())
             .or_else(|| button.purpose.as_deref().and_then(purpose_label))
-            .unwrap_or_else(|| button.action.clone());
+        else {
+            continue;
+        };
         actions.push(key.clone());
         actions.push(label);
         map.insert(

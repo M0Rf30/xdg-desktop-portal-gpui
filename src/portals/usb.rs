@@ -247,10 +247,10 @@ impl Chooser {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        // A single device is ticked already; with several, the user picks, so that
-        // nothing is handed over by pressing Enter alone.
-        let selected = vec![devices.len() == 1; devices.len()];
-        let write = devices.iter().map(|d| d.wants_write).collect();
+        // Nothing is ticked and access is read-only until the user chooses otherwise: the
+        // window can open while they are typing, so a stray key must never hand a device over.
+        let selected = vec![false; devices.len()];
+        let write = vec![false; devices.len()];
         Self {
             focus,
             devices,
@@ -429,7 +429,7 @@ impl Render for Chooser {
         let can_allow = self.any_selected();
         dialog::root(&self.focus, &t)
             .on_action(cx.listener(|this, _: &Cancel, window, _| this.reply.cancel(window)))
-            .on_action(cx.listener(|this, _: &Confirm, window, _| this.confirm(window)))
+            .on_action(cx.listener(|this, _: &Confirm, window, _| this.reply.cancel(window)))
             .child(dialog::header(
                 Some(widgets::icon("usb-plug", 28.0, t.accent).into_any_element()),
                 rust_i18n::t!("usb.title").into_owned(),
