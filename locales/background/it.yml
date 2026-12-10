@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Attività in background"
+  title_unnamed: "Un’app è in esecuzione in background"
+  title: "%{name} è in esecuzione in background"
+  subtitle: "Non ha finestre aperte. Lasciala in esecuzione oppure chiudila."
+  quit: "Chiudi app"
+  allow_once: "Consenti una volta"
+  allow_always: "Consenti sempre"

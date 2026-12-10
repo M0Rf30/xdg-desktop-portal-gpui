@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Imposta sfondo"
+  title: "Imposta come sfondo"
+  subtitle: "Un’app vuole cambiare il tuo sfondo."
+  desktop: "Desktop"
+  lock_screen: "Schermata di blocco"
+  both: "Entrambi"
+  set: "Imposta"

@@ -1,0 +1,202 @@
+name: Release
+
+# Builds the Linux release archives and publishes them as a GitHub Release.
+#
+# Trigger: a bare semver tag (e.g. `0.1.0`, matching the Cargo.toml version), or a manual
+# run, which builds everything as a dry run and keeps the files as workflow artifacts.
+#
+# Targets: Linux x86_64/aarch64 (glibc), each a .tar.gz with the binary, data files and
+# justfile. Native builds on each architecture, no cross-compilation.
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Native libraries gpui-ce links (per its SETUP.md), Ubuntu 24.04.
+  APT_DEPS: >-
+    pkg-config
+    libxkbcommon-dev
+    libxkbcommon-x11-dev
+    libwayland-dev
+    libx11-dev
+    libxcb-shape0-dev
+    libxcb-xfixes0-dev
+    libxcb-randr0-dev
+    libxcb-xinput-dev
+    libegl1-mesa-dev
+    libgles2-mesa-dev
+    libglib2.0-dev
+    libfontconfig-dev
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build, test, lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y $APT_DEPS
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Resolve crate version
+        id: version
+        run: |
+          ver=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Tag matches Cargo version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$GITHUB_REF_NAME" != "$VERSION" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} != Cargo.toml ${VERSION}"
+            exit 1
+          fi
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo test --locked
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y $APT_DEPS
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      # Unpacks to xdg-desktop-portal-gpui-<version>-<target>/ with the binary next to the
+      # justfile, so `sudo just install` works from inside it.
+      - name: Package
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          name="xdg-desktop-portal-gpui-${VERSION}-${TARGET}"
+          mkdir -p "dist/${name}"
+          cp target/release/xdg-desktop-portal-gpui LICENSE-MIT LICENSE-APACHE README.md justfile "dist/${name}/"
+          cp -R data "dist/${name}/data"
+          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: xdg-desktop-portal-gpui-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [test, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate release notes
+        run: |
+          set -euo pipefail
+          prev=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          if [ -n "$prev" ]; then range="${prev}..${TAG}"; else range="$TAG"; fi
+          base="xdg-desktop-portal-gpui-${VERSION}"
+          {
+            echo "## What's Changed"
+            echo
+            git log "$range" --pretty=format:"- %s (%h)" --no-merges
+            echo
+            echo
+            echo "## Downloads"
+            echo
+            echo "| Architecture | File |"
+            echo "|--------------|------|"
+            echo "| x86_64 | \`${base}-x86_64-unknown-linux-gnu.tar.gz\` |"
+            echo "| aarch64 | \`${base}-aarch64-unknown-linux-gnu.tar.gz\` |"
+            echo
+            echo "A \`.sha256\` file is published next to each file. Inside the archive,"
+            echo "\`sudo just install\` installs it; see the README for routing the portals to it."
+          } > release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: xdg-desktop-portal-gpui ${{ github.ref_name }}
+          body_path: release-notes.md
+          files: |
+            artifacts/*.tar.gz
+            artifacts/*.tar.gz.sha256
+          generate_release_notes: false

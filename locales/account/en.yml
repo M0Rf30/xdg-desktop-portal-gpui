@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Share User Information"
+  title: "Share your details?"
+  title_app: "Share your details with %{app}?"
+  name: "Name"
+  name_placeholder: "Your name"
+  username: "Username"
+  share_picture: "Share my picture"
+  dont_share: "Don’t Share"
+  share: "Share"

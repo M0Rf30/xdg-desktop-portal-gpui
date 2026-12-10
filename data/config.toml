@@ -1,0 +1,50 @@
+# xdg-desktop-portal-gpui configuration.
+#
+# Install as $XDG_CONFIG_HOME/xdg-desktop-portal-gpui/config.toml (usually
+# ~/.config/xdg-desktop-portal-gpui/config.toml). The file is reloaded when it is
+# saved; changed settings are announced to running applications. A file that
+# does not parse is ignored with a warning in the log and the previous
+# configuration stays in effect.
+
+# Appearance, published as the org.freedesktop.appearance settings.
+# Every key is optional. Left unset (or "auto"), a value follows the Mandara
+# shell (~/.config/mandara): dark or light from its theme mode, the accent
+# colour from its palette, contrast and reduced motion from its settings. With
+# no Mandara, or follow-mandara = false, an unset value means "no preference".
+[appearance]
+# follow-mandara = true
+
+# "auto", "default" (no preference), "dark" or "light"
+# color-scheme = "auto"
+
+# "auto", "#rrggbb", or [red, green, blue] with each channel from 0 to 1
+# accent-color = "#3584e4"
+
+# "auto", "normal" or "high"
+# contrast = "auto"
+
+# "auto", true (reduce motion) or false
+# reduced-motion = "auto"
+
+# Any other setting an application reads from the Settings portal. Quote the
+# namespace. Values map to D-Bus types: strings "s", integers "i", floats "d",
+# booleans "b", arrays "a" of their elements, tables "a{sv}".
+# [settings."org.gnome.desktop.interface"]
+# gtk-theme = "adw-gtk3-dark"
+# icon-theme = "Papirus"
+# cursor-theme = "Adwaita"
+# cursor-size = 24
+# font-name = "Inter 11"
+# monospace-font-name = "JetBrains Mono 10"
+# text-scaling-factor = 1.0
+# clock-format = "24h"
+
+# Desktop lockdown, served as the Lockdown portal backend. All default to false.
+[lockdown]
+# disable-printing = false
+# disable-save-to-disk = false
+# disable-application-handlers = false
+# disable-location = false
+# disable-camera = false
+# disable-microphone = false
+# disable-sound-output = false

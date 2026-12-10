@@ -1,0 +1,973 @@
+//! `org.freedesktop.impl.portal.Notification`: shows the notifications of sandboxed apps
+//! through the session's `org.freedesktop.Notifications` server (Mandara) and carries the
+//! user's clicks back to the apps.
+//!
+//! Every portal notification is mapped to one server notification, remembered by
+//! `(app_id, id)`, so that re-adding replaces it and removing closes it. Portal buttons and
+//! the default action become server actions under keys of our own; the server's
+//! `ActionInvoked` / `NotificationReplied` signals are translated back into the portal's
+//! `ActionInvoked(app_id, id, action, parameter)`. Icon and sound files an app hands over
+//! as file descriptors are copied to a private directory in `$XDG_RUNTIME_DIR` (the server
+//! only takes paths) and deleted when the notification goes away.
+
+use std::{
+    collections::HashMap,
+    fs::{DirBuilder, File, OpenOptions},
+    io::{self, Write},
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt},
+    },
+    path::{Path, PathBuf},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+use futures::{
+    StreamExt,
+    executor::block_on,
+    lock::Mutex as AsyncMutex,
+    stream::{self, BoxStream},
+};
+use zbus::{Array, Connection, OwnedVariant, Proxy, Variant, object_server::SignalEmitter};
+
+use crate::{
+    OBJECT_PATH,
+    bridge::{Ui, unblock},
+    desktop,
+};
+
+const SERVER: &str = "org.freedesktop.Notifications";
+const SERVER_PATH: &str = "/org/freedesktop/Notifications";
+
+/// Server action key of the default action (clicking the notification itself).
+const DEFAULT_KEY: &str = "default";
+/// Server action key of the inline reply field (KDE / GNOME convention, Mandara supports it).
+const REPLY_KEY: &str = "inline-reply";
+const REPLY_PURPOSE: &str = "im.reply-with-text";
+
+/// `NotificationClosed` reason: the popup timed out.
+const CLOSED_EXPIRED: u32 = 1;
+
+/// Largest icon or sound file accepted from a descriptor.
+const MAX_FILE: u64 = 64 * 1024 * 1024;
+
+/// Categories the server understands (it passes `category` to its rules); the frontend
+/// validates the names, the cellular ones make no sense on a desktop.
+const CATEGORIES: &[&str] = &[
+    "im.received",
+    "alarm.ringing",
+    "call.incoming",
+    "call.ongoing",
+    "call.unanswered",
+    "weather.warning.extreme",
+    "os.battery.low",
+    "browser.web-notification",
+];
+
+/// Button purposes shown as plain buttons (we supply the labels) or the inline reply.
+const BUTTON_PURPOSES: &[&str] = &[
+    REPLY_PURPOSE,
+    "call.accept",
+    "call.decline",
+    "call.hang-up",
+    "call.enable-speakerphone",
+    "call.disable-speakerphone",
+    "system.custom-alert",
+];
+
+/// What the server reports when the user acts on a notification.
+enum Event {
+    Action {
+        id: u32,
+        key: String,
+    },
+    Reply {
+        id: u32,
+        text: String,
+    },
+    Token {
+        id: u32,
+        token: String,
+    },
+    Closed {
+        id: u32,
+        reason: u32,
+    },
+    /// The server went away or was replaced: its ids mean nothing now.
+    OwnerChanged,
+}
+
+/// What a server action key stands for.
+struct Action {
+    name: String,
+    target: Option<OwnedVariant>,
+}
+
+/// A notification currently shown by the server.
+struct Entry {
+    server_id: u32,
+    actions: HashMap<String, Action>,
+    /// Files made for this notification, removed with it.
+    files: Vec<PathBuf>,
+    /// Activation token the server announced for the latest click.
+    token: Option<String>,
+}
+
+impl Entry {
+    fn remove_files(&self) {
+        remove_files(&self.files);
+    }
+}
+
+fn remove_files(files: &[PathBuf]) {
+    for file in files {
+        if let Err(e) = std::fs::remove_file(file) {
+            log::debug!("cannot remove {}: {e}", file.display());
+        }
+    }
+}
+
+struct Inner {
+    connection: Connection,
+    entries: AsyncMutex<HashMap<(String, String), Entry>>,
+    /// Private directory for icon and sound files, when there is a runtime directory.
+    dir: Option<PathBuf>,
+    counter: AtomicU64,
+}
+
+pub struct Portal {
+    inner: OnceLock<Arc<Inner>>,
+}
+
+impl Portal {
+    pub fn new(_ui: Ui) -> Self {
+        Self {
+            inner: OnceLock::new(),
+        }
+    }
+
+    /// The shared state, created (with the signal listener) on first use because it needs
+    /// the connection.
+    fn inner(&self, connection: &Connection) -> &Arc<Inner> {
+        self.inner.get_or_init(|| {
+            let inner = Arc::new(Inner {
+                connection: connection.clone(),
+                entries: AsyncMutex::new(HashMap::new()),
+                dir: private_dir(),
+                counter: AtomicU64::new(0),
+            });
+            let listener = inner.clone();
+            let spawned = std::thread::Builder::new()
+                .name("notification-signals".into())
+                .spawn(move || {
+                    if let Err(e) = block_on(listen(listener)) {
+                        log::warn!("notification server signals stopped: {e}");
+                    }
+                });
+            if let Err(e) = spawned {
+                log::warn!("cannot start the notification listener: {e}");
+            }
+            inner
+        })
+    }
+}
+
+/// `$XDG_RUNTIME_DIR/xdg-desktop-portal-gpui`, emptied: nothing in it outlives the process.
+fn private_dir() -> Option<PathBuf> {
+    let dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("xdg-desktop-portal-gpui");
+    if let Err(e) = DirBuilder::new().recursive(true).mode(0o700).create(&dir) {
+        log::warn!("cannot create {}: {e}", dir.display());
+        return None;
+    }
+    if let Ok(files) = std::fs::read_dir(&dir) {
+        for file in files.flatten() {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+    Some(dir)
+}
+
+fn server_proxy(connection: &Connection) -> impl Future<Output = zbus::Result<Proxy<'_>>> {
+    Proxy::new(connection, SERVER, SERVER_PATH, SERVER)
+}
+
+// ---------------------------------------------------------------------------------------
+// Notification content
+// ---------------------------------------------------------------------------------------
+
+/// What the server is told about a notification.
+struct Prepared {
+    app_name: String,
+    icon: String,
+    summary: String,
+    body: String,
+    actions: Vec<String>,
+    hints: HashMap<&'static str, Variant<'static>>,
+    show_as_new: bool,
+    map: HashMap<String, Action>,
+    files: Vec<PathBuf>,
+}
+
+/// The server's abilities that change how a notification is built.
+struct Server {
+    markup: bool,
+    inline_reply: bool,
+}
+
+struct Button {
+    label: Option<String>,
+    action: String,
+    target: Option<OwnedVariant>,
+    purpose: Option<String>,
+}
+
+/// Strips the `v` wrappers around a value.
+fn inner<'a, 'b>(v: &'a Variant<'b>) -> &'a Variant<'b> {
+    match v {
+        Variant::Variant(v) => inner(v),
+        v => v,
+    }
+}
+
+fn as_str<'a>(v: &'a Variant<'_>) -> Option<&'a str> {
+    match inner(v) {
+        Variant::Str(s) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+fn strings(v: &Variant<'_>) -> Vec<String> {
+    match inner(v) {
+        Variant::Array(a) => a
+            .iter()
+            .filter_map(|s| as_str(s).map(str::to_owned))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn bytes(v: &Variant<'_>) -> Option<Vec<u8>> {
+    match inner(v) {
+        Variant::Array(a) => a
+            .iter()
+            .map(|b| match b {
+                Variant::U8(b) => Some(*b),
+                _ => None,
+            })
+            .collect(),
+        _ => None,
+    }
+}
+
+fn owned(v: &Variant<'_>) -> Option<OwnedVariant> {
+    OwnedVariant::try_from(inner(v).try_clone().ok()?).ok()
+}
+
+/// Entries of an `a{sv}` value, by key.
+fn dict<'a>(v: &'a Variant<'_>) -> HashMap<&'a str, &'a Variant<'a>> {
+    match inner(v) {
+        Variant::Dict(d) => d
+            .iter()
+            .filter_map(|(k, v)| Some((as_str(k)?, inner(v))))
+            .collect(),
+        _ => HashMap::new(),
+    }
+}
+
+fn read_fd(fd: BorrowedFd<'_>) -> io::Result<Vec<u8>> {
+    let file = File::from(fd.try_clone_to_owned()?);
+    let len = file.metadata()?.len();
+    if len > MAX_FILE {
+        return Err(io::Error::other("file too large"));
+    }
+    let mut data = vec![0; len as usize];
+    file.read_exact_at(&mut data, 0)?;
+    Ok(data)
+}
+
+/// File extension for image data, from its magic bytes.
+fn image_extension(data: &[u8]) -> &'static str {
+    if data.starts_with(b"\x89PNG") {
+        "png"
+    } else if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "jpg"
+    } else if data.starts_with(b"GIF8") {
+        "gif"
+    } else if data.len() > 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        "webp"
+    } else if data.starts_with(b"<?xml") || data.starts_with(b"<svg") {
+        "svg"
+    } else {
+        "img"
+    }
+}
+
+fn sound_extension(data: &[u8]) -> &'static str {
+    if data.starts_with(b"OggS") {
+        "ogg"
+    } else if data.len() > 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WAVE" {
+        "wav"
+    } else {
+        "snd"
+    }
+}
+
+/// Markup with tags dropped and entities decoded.
+fn plain_text(markup: &str) -> String {
+    let mut out = String::with_capacity(markup.len());
+    let mut rest = markup;
+    while let Some(i) = rest.find(['<', '&']) {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        if rest.starts_with('<') {
+            match rest.find('>') {
+                Some(end) => rest = &rest[end + 1..],
+                None => {
+                    out.push_str(rest);
+                    return out;
+                }
+            }
+        } else {
+            let entity = rest.find(';').and_then(|end| {
+                let c = match &rest[1..end] {
+                    "amp" => '&',
+                    "lt" => '<',
+                    "gt" => '>',
+                    "quot" => '"',
+                    "apos" => '\'',
+                    _ => return None,
+                };
+                Some((c, end))
+            });
+            match entity {
+                Some((c, end)) => {
+                    out.push(c);
+                    rest = &rest[end + 1..];
+                }
+                None => {
+                    out.push('&');
+                    rest = &rest[1..];
+                }
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn escape_markup(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn purpose_label(purpose: &str) -> Option<String> {
+    Some(
+        match purpose {
+            REPLY_PURPOSE => rust_i18n::t!("notification.reply"),
+            "call.accept" => rust_i18n::t!("notification.accept"),
+            "call.decline" => rust_i18n::t!("notification.decline"),
+            "call.hang-up" => rust_i18n::t!("notification.hang_up"),
+            "call.enable-speakerphone" => rust_i18n::t!("notification.speaker_on"),
+            "call.disable-speakerphone" => rust_i18n::t!("notification.speaker_off"),
+            _ => return None,
+        }
+        .into_owned(),
+    )
+}
+
+fn parse_buttons(v: &Variant<'_>) -> Vec<Button> {
+    let Variant::Array(buttons) = inner(v) else {
+        return Vec::new();
+    };
+    buttons
+        .iter()
+        .filter_map(|b| {
+            let fields = dict(b);
+            Some(Button {
+                label: fields
+                    .get("label")
+                    .and_then(|v| as_str(v))
+                    .map(str::to_owned),
+                action: fields.get("action").and_then(|v| as_str(v))?.to_owned(),
+                target: fields.get("target").and_then(|v| owned(v)),
+                purpose: fields
+                    .get("purpose")
+                    .and_then(|v| as_str(v))
+                    .map(str::to_owned),
+            })
+        })
+        .collect()
+}
+
+/// `urgency` hint (0 low, 1 normal, 2 critical) of a portal priority.
+fn urgency(priority: &str) -> u8 {
+    match priority {
+        "low" => 0,
+        "urgent" => 2,
+        _ => 1,
+    }
+}
+
+/// Writes files for one notification into the private directory.
+struct Files<'a> {
+    dir: Option<&'a Path>,
+    counter: &'a AtomicU64,
+    made: Vec<PathBuf>,
+}
+
+impl Files<'_> {
+    fn write(&mut self, data: &[u8], name: &str, extension: &str) -> Option<PathBuf> {
+        let dir = self.dir?;
+        let n = self.counter.fetch_add(1, Ordering::Relaxed);
+        let path = dir.join(format!("{n}-{name}.{extension}"));
+        let result = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut f| f.write_all(data));
+        match result {
+            Ok(()) => {
+                self.made.push(path.clone());
+                Some(path)
+            }
+            Err(e) => {
+                log::warn!("cannot write {}: {e}", path.display());
+                let _ = std::fs::remove_file(&path);
+                None
+            }
+        }
+    }
+
+    /// The icon of a serialized icon `(sv)`: the first themed name that exists (the first
+    /// name when none does, as the server may know a theme we don't), or the path of an
+    /// image file written from the bytes or descriptor.
+    fn icon(&mut self, v: &Variant<'_>) -> Option<String> {
+        let v = inner(v);
+        let Variant::Structure(s) = v else {
+            return as_str(v).map(str::to_owned);
+        };
+        let [kind, payload] = s.fields() else {
+            return None;
+        };
+        let payload = inner(payload);
+        match as_str(kind)? {
+            "themed" => {
+                let names = strings(payload);
+                names
+                    .iter()
+                    .find(|n| desktop::icon_path(n, 48).is_some())
+                    .or(names.first())
+                    .cloned()
+            }
+            "bytes" => {
+                let data = bytes(payload)?;
+                let path = self.write(&data, "icon", image_extension(&data))?;
+                Some(path.to_string_lossy().into_owned())
+            }
+            "file-descriptor" => {
+                let Variant::Fd(fd) = payload else {
+                    return None;
+                };
+                let data = read_fd(fd.as_fd())
+                    .inspect_err(|e| log::warn!("cannot read the icon: {e}"))
+                    .ok()?;
+                let path = self.write(&data, "icon", image_extension(&data))?;
+                Some(path.to_string_lossy().into_owned())
+            }
+            other => {
+                log::debug!("unsupported icon {other}");
+                None
+            }
+        }
+    }
+
+    /// Sets the sound hints for a serialized sound.
+    fn sound(&mut self, v: &Variant<'_>, hints: &mut HashMap<&'static str, Variant<'static>>) {
+        let v = inner(v);
+        match v {
+            Variant::Str(s) if s.as_str() == "silent" => {
+                hints.insert("suppress-sound", Variant::Bool(true));
+            }
+            Variant::Structure(s) => {
+                let [kind, payload] = s.fields() else { return };
+                if !matches!(as_str(kind), Some("file-descriptor" | "file")) {
+                    return;
+                }
+                let Variant::Fd(fd) = inner(payload) else {
+                    return;
+                };
+                match read_fd(fd.as_fd()) {
+                    Ok(data) => {
+                        if let Some(path) = self.write(&data, "sound", sound_extension(&data)) {
+                            hints.insert(
+                                "sound-file",
+                                Variant::from(path.to_string_lossy().into_owned()),
+                            );
+                        }
+                    }
+                    Err(e) => log::warn!("cannot read the sound: {e}"),
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Translates a portal notification into what `Notify` takes. Runs off the bus thread: it
+/// reads desktop files, the icon theme and file descriptors.
+fn prepare(
+    inner_state: &Inner,
+    server: &Server,
+    app_id: &str,
+    options: &HashMap<String, OwnedVariant>,
+) -> Prepared {
+    let info = desktop::app_info(app_id);
+    let get = |key: &str| options.get(key).map(|v| &**v);
+    let mut files = Files {
+        dir: inner_state.dir.as_deref(),
+        counter: &inner_state.counter,
+        made: Vec::new(),
+    };
+    let mut hints: HashMap<&'static str, Variant<'static>> = HashMap::new();
+
+    let summary = get("title").and_then(as_str).unwrap_or_default().to_owned();
+    let plain = get("body").and_then(as_str);
+    let markup = get("markup-body").and_then(as_str);
+    let body = match (server.markup, markup, plain) {
+        (true, Some(m), _) => m.to_owned(),
+        (true, None, Some(p)) => escape_markup(p),
+        (false, _, Some(p)) => p.to_owned(),
+        (false, Some(m), None) => plain_text(m),
+        (_, None, None) => String::new(),
+    };
+
+    let mut icon = get("icon").and_then(|v| files.icon(v));
+    if icon.is_none() {
+        icon = info.icon.as_ref().map(|p| p.to_string_lossy().into_owned());
+    }
+
+    if !app_id.is_empty() {
+        hints.insert("desktop-entry", Variant::from(app_id.to_owned()));
+    }
+    if let Some(category) = get("category").and_then(as_str) {
+        hints.insert("category", Variant::from(category.to_owned()));
+    }
+    let priority = get("priority").and_then(as_str);
+    let display: Vec<String> = get("display-hint").map(strings).unwrap_or_default();
+    let has = |hint: &str| display.iter().any(|d| d == hint);
+    // The server has no "tray only" mode: a low urgency is the closest it has to a quiet
+    // notification, unless the app picked a priority itself.
+    let level = match priority {
+        Some(p) => Some(urgency(p)),
+        None if has("tray") => Some(0),
+        None => None,
+    };
+    if let Some(level) = level {
+        hints.insert("urgency", Variant::U8(level));
+    }
+    if has("transient") {
+        hints.insert("transient", Variant::Bool(true));
+    }
+    if has("persistent") {
+        hints.insert("resident", Variant::Bool(true));
+    }
+    if let Some(sound) = get("sound") {
+        files.sound(sound, &mut hints);
+    }
+
+    let mut actions = Vec::new();
+    let mut map = HashMap::new();
+    if let Some(name) = get("default-action").and_then(as_str) {
+        actions.push(DEFAULT_KEY.to_owned());
+        actions.push(String::new());
+        map.insert(
+            DEFAULT_KEY.to_owned(),
+            Action {
+                name: name.to_owned(),
+                target: get("default-action-target").and_then(owned),
+            },
+        );
+    }
+    let buttons = get("buttons").map(parse_buttons).unwrap_or_default();
+    for (i, button) in buttons.into_iter().enumerate() {
+        let reply = button.purpose.as_deref() == Some(REPLY_PURPOSE);
+        let key = if reply {
+            if !server.inline_reply || map.contains_key(REPLY_KEY) {
+                continue;
+            }
+            REPLY_KEY.to_owned()
+        } else {
+            format!("button-{i}")
+        };
+        let label = button
+            .label
+            .filter(|l| !l.is_empty())
+            .or_else(|| button.purpose.as_deref().and_then(purpose_label))
+            .unwrap_or_else(|| button.action.clone());
+        actions.push(key.clone());
+        actions.push(label);
+        map.insert(
+            key,
+            Action {
+                name: button.action,
+                target: button.target,
+            },
+        );
+    }
+
+    Prepared {
+        app_name: if app_id.is_empty() {
+            rust_i18n::t!("notification.application").into_owned()
+        } else {
+            info.name
+        },
+        icon: icon.unwrap_or_default(),
+        summary,
+        body,
+        actions,
+        hints,
+        show_as_new: has("show-as-new"),
+        map,
+        files: files.made,
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Server signals
+// ---------------------------------------------------------------------------------------
+
+/// Listens to the server for as long as the process lives.
+async fn listen(inner: Arc<Inner>) -> zbus::Result<()> {
+    let proxy = server_proxy(&inner.connection).await?;
+    let action: BoxStream<Event> = proxy
+        .receive_signal("ActionInvoked")
+        .await?
+        .filter_map(|m| async move {
+            let (id, key) = m.body().deserialize::<(u32, String)>().ok()?;
+            Some(Event::Action { id, key })
+        })
+        .boxed();
+    let reply: BoxStream<Event> = proxy
+        .receive_signal("NotificationReplied")
+        .await?
+        .filter_map(|m| async move {
+            let (id, text) = m.body().deserialize::<(u32, String)>().ok()?;
+            Some(Event::Reply { id, text })
+        })
+        .boxed();
+    let token: BoxStream<Event> = proxy
+        .receive_signal("ActivationToken")
+        .await?
+        .filter_map(|m| async move {
+            let (id, token) = m.body().deserialize::<(u32, String)>().ok()?;
+            Some(Event::Token { id, token })
+        })
+        .boxed();
+    let closed: BoxStream<Event> = proxy
+        .receive_signal("NotificationClosed")
+        .await?
+        .filter_map(|m| async move {
+            let (id, reason) = m.body().deserialize::<(u32, u32)>().ok()?;
+            Some(Event::Closed { id, reason })
+        })
+        .boxed();
+    let owner: BoxStream<Event> = proxy
+        .receive_owner_changed()
+        .await?
+        .map(|_| Event::OwnerChanged)
+        .boxed();
+
+    let mut events = stream::select_all([action, reply, token, closed, owner]);
+    while let Some(event) = events.next().await {
+        handle(&inner, event).await;
+    }
+    Ok(())
+}
+
+/// The notification the server knows as `id`, with its `(app_id, id)` key.
+fn found(
+    entries: &mut HashMap<(String, String), Entry>,
+    id: u32,
+) -> Option<((String, String), &mut Entry)> {
+    entries
+        .iter_mut()
+        .find(|(_, e)| e.server_id == id)
+        .map(|(k, e)| (k.clone(), e))
+}
+
+async fn handle(inner: &Inner, event: Event) {
+    let mut entries = inner.entries.lock().await;
+    log::debug!(
+        "notification server event: {}",
+        match &event {
+            Event::Action { id, key } => format!("action {key} of {id}"),
+            Event::Reply { id, .. } => format!("reply to {id}"),
+            Event::Token { id, .. } => format!("activation token for {id}"),
+            Event::Closed { id, reason } => format!("{id} closed ({reason})"),
+            Event::OwnerChanged => "server owner changed".to_owned(),
+        }
+    );
+    match event {
+        Event::OwnerChanged => {
+            for entry in entries.values() {
+                entry.remove_files();
+            }
+            entries.clear();
+        }
+        // An expired popup stays in the server's notification list, where the user can still
+        // click it, so only a real close forgets the notification.
+        Event::Closed {
+            reason: CLOSED_EXPIRED,
+            ..
+        } => {}
+        Event::Closed { id, .. } => {
+            if let Some((key, _)) = found(&mut entries, id)
+                && let Some(entry) = entries.remove(&key)
+            {
+                entry.remove_files();
+            }
+        }
+        Event::Token { id, token } => {
+            if let Some((_, entry)) = found(&mut entries, id) {
+                entry.token = Some(token);
+            }
+        }
+        Event::Action { id, key } => {
+            let Some(((app_id, notification), entry)) = found(&mut entries, id) else {
+                return;
+            };
+            let Some(action) = entry.actions.get(&key) else {
+                log::debug!("server action {key} of notification {notification} is unknown");
+                return;
+            };
+            let token = entry.token.take();
+            let parameter = parameter(action, token, None);
+            let name = action.name.clone();
+            drop(entries);
+            emit(inner, &app_id, &notification, &name, parameter).await;
+        }
+        Event::Reply { id, text } => {
+            let Some(((app_id, notification), entry)) = found(&mut entries, id) else {
+                return;
+            };
+            let Some(action) = entry.actions.get(REPLY_KEY) else {
+                return;
+            };
+            let token = entry.token.take();
+            let parameter = parameter(action, token, Some(text));
+            let name = action.name.clone();
+            drop(entries);
+            emit(inner, &app_id, &notification, &name, parameter).await;
+        }
+    }
+}
+
+/// The `parameter` of `ActionInvoked`: the action's target (when it has one), the platform
+/// data (with the activation token the server gave), and the reply text of a reply button.
+fn parameter(action: &Action, token: Option<String>, reply: Option<String>) -> Vec<OwnedVariant> {
+    let mut parameter = Vec::new();
+    if let Some(target) = action.target.as_ref().and_then(|t| t.try_clone().ok()) {
+        parameter.push(target);
+    }
+    let mut platform: HashMap<String, Variant<'static>> = HashMap::new();
+    if let Some(token) = token {
+        platform.insert("activation-token".to_owned(), Variant::from(token));
+    }
+    if let Ok(platform) = OwnedVariant::try_from(Variant::new(platform)) {
+        parameter.push(platform);
+    }
+    if let Some(text) = reply
+        && let Ok(text) = OwnedVariant::try_from(Variant::from(text))
+    {
+        parameter.push(text);
+    }
+    parameter
+}
+
+async fn emit(inner: &Inner, app_id: &str, id: &str, action: &str, parameter: Vec<OwnedVariant>) {
+    let result = async {
+        let emitter = SignalEmitter::new(&inner.connection, OBJECT_PATH)?;
+        Portal::action_invoked(&emitter, app_id, id, action, &parameter).await
+    }
+    .await;
+    if let Err(e) = result {
+        log::warn!("cannot send ActionInvoked for {app_id}/{id}: {e}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Interface
+// ---------------------------------------------------------------------------------------
+
+fn failed(e: impl std::fmt::Display) -> zbus::fdo::Error {
+    zbus::fdo::Error::Failed(e.to_string())
+}
+
+#[zbus::interface(name = "org.freedesktop.impl.portal.Notification")]
+impl Portal {
+    async fn add_notification(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        app_id: String,
+        id: String,
+        notification: HashMap<String, OwnedVariant>,
+    ) -> zbus::fdo::Result<()> {
+        let inner = self.inner(connection).clone();
+        let proxy = server_proxy(&inner.connection).await.map_err(failed)?;
+        let capabilities: Vec<String> = proxy.call("GetCapabilities", &()).await.map_err(failed)?;
+        let server = Server {
+            markup: capabilities.iter().any(|c| c == "body-markup"),
+            inline_reply: capabilities.iter().any(|c| c == "inline-reply"),
+        };
+
+        let prepared = {
+            let inner = inner.clone();
+            let app_id = app_id.clone();
+            unblock(move || prepare(&inner, &server, &app_id, &notification)).await
+        };
+        let Prepared {
+            app_name,
+            icon,
+            summary,
+            body,
+            actions,
+            hints,
+            show_as_new,
+            map,
+            files,
+        } = prepared;
+
+        let key = (app_id, id);
+        let mut entries = inner.entries.lock().await;
+        let previous = entries.remove(&key);
+        let replaces = match &previous {
+            Some(p) if !show_as_new => p.server_id,
+            _ => 0,
+        };
+        let sent: zbus::Result<u32> = proxy
+            .call(
+                "Notify",
+                &(
+                    app_name, replaces, icon, summary, body, actions, hints, -1_i32,
+                ),
+            )
+            .await;
+        let server_id = match sent {
+            Ok(server_id) => server_id,
+            Err(e) => {
+                remove_files(&files);
+                if let Some(previous) = previous {
+                    entries.insert(key, previous);
+                }
+                return Err(failed(e));
+            }
+        };
+        if let Some(previous) = previous {
+            if replaces == 0 {
+                let closed: zbus::Result<()> =
+                    proxy.call("CloseNotification", &previous.server_id).await;
+                if let Err(e) = closed {
+                    log::debug!("cannot close the replaced notification: {e}");
+                }
+            }
+            previous.remove_files();
+        }
+        entries.insert(
+            key,
+            Entry {
+                server_id,
+                actions: map,
+                files,
+                token: None,
+            },
+        );
+        Ok(())
+    }
+
+    async fn remove_notification(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        app_id: String,
+        id: String,
+    ) -> zbus::fdo::Result<()> {
+        let inner = self.inner(connection).clone();
+        let entry = inner.entries.lock().await.remove(&(app_id, id));
+        let Some(entry) = entry else { return Ok(()) };
+        entry.remove_files();
+        let proxy = server_proxy(&inner.connection).await.map_err(failed)?;
+        let closed: zbus::Result<()> = proxy.call("CloseNotification", &entry.server_id).await;
+        if let Err(e) = closed {
+            log::debug!("cannot close notification {}: {e}", entry.server_id);
+        }
+        Ok(())
+    }
+
+    /// Categories and button purposes this server (and this backend) understands.
+    #[zbus(property)]
+    fn supported_options(&self) -> HashMap<String, OwnedVariant> {
+        let list = |items: &[&str]| {
+            let array = Array::from(items.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+            OwnedVariant::try_from(Variant::Array(array)).ok()
+        };
+        [
+            ("category", list(CATEGORIES)),
+            ("button-purpose", list(BUTTON_PURPOSES)),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| Some((k.to_owned(), v?)))
+        .collect()
+    }
+
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        2
+    }
+
+    #[zbus(signal)]
+    async fn action_invoked(
+        emitter: &SignalEmitter<'_>,
+        app_id: &str,
+        id: &str,
+        action: &str,
+        parameter: &[OwnedVariant],
+    ) -> zbus::Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markup_is_reduced_to_text() {
+        assert_eq!(
+            plain_text("a <b>bold</b> &amp; <a href=\"x\">link</a> &lt;3 &unknown; &"),
+            "a bold & link <3 &unknown; &"
+        );
+    }
+
+    #[test]
+    fn plain_text_survives_a_markup_server() {
+        let text = "1 < 2 && 3 > 2";
+        assert_eq!(plain_text(&escape_markup(text)), text);
+    }
+
+    #[test]
+    fn priorities_map_to_urgency_levels() {
+        assert_eq!(
+            ["low", "normal", "high", "urgent"].map(urgency),
+            [0, 1, 1, 2]
+        );
+    }
+}

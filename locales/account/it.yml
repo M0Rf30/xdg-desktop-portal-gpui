@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Condividi informazioni utente"
+  title: "Condividere i tuoi dati?"
+  title_app: "Condividere i tuoi dati con %{app}?"
+  name: "Nome"
+  name_placeholder: "Il tuo nome"
+  username: "Nome utente"
+  share_picture: "Condividi la mia immagine"
+  dont_share: "Non condividere"
+  share: "Condividi"

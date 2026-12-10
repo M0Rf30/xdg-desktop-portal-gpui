@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.gpui
+Exec=/usr/lib/xdg-desktop-portal-gpui
+SystemdService=xdg-desktop-portal-gpui.service

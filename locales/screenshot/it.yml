@@ -1,0 +1,15 @@
+_version: 1
+screenshot:
+  title: Cattura schermata
+  subtitle_app: "%{app} vuole una cattura del tuo schermo"
+  subtitle: Un'app vuole una cattura del tuo schermo
+  screen: Schermo
+  screen_detail: Viene catturato l'intero schermo
+  entire_screen: Schermo intero
+  pointer: Includi il puntatore
+  pointer_detail: Mostra il puntatore del mouse nell'immagine
+  delay: Ritardo
+  delay_detail: Attendi prima di catturare l'immagine
+  no_delay: Nessuno
+  seconds: "%{n} s"
+  capture: Cattura schermata

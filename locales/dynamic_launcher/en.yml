@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Install Launcher"
+  title: "Add this launcher?"
+  title_webapp: "Install this web app?"
+  subtitle: "%{app} wants to add a launcher to your applications."
+  name: "Name"
+  install: "Install"

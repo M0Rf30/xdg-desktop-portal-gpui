@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: Applicazione
+  reply: Rispondi
+  accept: Accetta
+  decline: Rifiuta
+  hang_up: Riaggancia
+  speaker_on: Vivavoce attivo
+  speaker_off: Vivavoce disattivato

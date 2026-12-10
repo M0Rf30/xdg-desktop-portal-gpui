@@ -1,0 +1,12 @@
+[Unit]
+Description=Portal service (GPUI implementation)
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.gpui
+ExecStart=/usr/lib/xdg-desktop-portal-gpui
+Restart=on-failure
+Slice=session.slice

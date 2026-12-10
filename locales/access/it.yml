@@ -1,0 +1,5 @@
+_version: 1
+access:
+  window_title: "Consenti accesso"
+  allow: "Consenti"
+  deny: "Nega"

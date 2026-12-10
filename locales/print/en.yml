@@ -1,0 +1,43 @@
+_version: 1
+print:
+  print: Print
+  document: document
+  requested_by: "Requested by %{app}"
+  not_installed: "Printing is not set up: the CUPS tools are not installed."
+  unreachable: The print service does not answer.
+  no_printers: No printers found.
+  to_file: Print to file
+  to_file_detail: Save the document instead of printing it
+  printing: Printing
+  paused: Paused
+  default: Default
+  destination: DESTINATION
+  output: OUTPUT
+  format: Format
+  save_as: Save as
+  file_name: File name
+  no_folder: The folder does not exist.
+  replace: A file with this name exists and will be replaced.
+  all: All
+  pages_range: Pages
+  current: Current
+  selection: Selection
+  copies_and_pages: COPIES AND PAGES
+  copies: Copies
+  order: Order
+  collate: Collate copies
+  pages: Pages
+  ranges_example: For example 1-3, 5
+  portrait: Portrait
+  landscape: Landscape
+  paper_and_options: PAPER AND OPTIONS
+  paper_size: Paper size
+  orientation: Orientation
+  loading: Loading printer options…
+  two_sided: Two-sided
+  off: "Off"
+  long_edge: Long edge
+  short_edge: Short edge
+  colour: Colour
+  black_white: Black and white
+  paused_note: This printer is paused. The job waits until it is resumed.

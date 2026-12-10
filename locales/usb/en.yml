@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: Allow USB Access
+  title: Allow USB access?
+  device: USB device
+  device_id: "USB device %{id}"
+  serial: "Serial %{serial}"
+  subtitle_app_one: "%{app} wants to access a USB device."
+  subtitle_app_other: "%{app} wants to access USB devices."
+  subtitle_one: An application wants to access a USB device.
+  subtitle_other: An application wants to access USB devices.
+  read_only: Read only
+  read_write: Read and write
+  warning: The app gets direct control of the devices you allow.
+  deny: Deny
+  allow: Allow

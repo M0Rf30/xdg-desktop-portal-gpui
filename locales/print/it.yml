@@ -1,0 +1,43 @@
+_version: 1
+print:
+  print: Stampa
+  document: documento
+  requested_by: "Richiesto da %{app}"
+  not_installed: "La stampa non è configurata: gli strumenti CUPS non sono installati."
+  unreachable: Il servizio di stampa non risponde.
+  no_printers: Nessuna stampante trovata.
+  to_file: Stampa su file
+  to_file_detail: Salva il documento invece di stamparlo
+  printing: In stampa
+  paused: In pausa
+  default: Predefinita
+  destination: DESTINAZIONE
+  output: USCITA
+  format: Formato
+  save_as: Salva come
+  file_name: Nome del file
+  no_folder: La cartella non esiste.
+  replace: Esiste già un file con questo nome e verrà sostituito.
+  all: Tutte
+  pages_range: Pagine
+  current: Corrente
+  selection: Selezione
+  copies_and_pages: COPIE E PAGINE
+  copies: Copie
+  order: Ordine
+  collate: Fascicola le copie
+  pages: Pagine
+  ranges_example: Ad esempio 1-3, 5
+  portrait: Verticale
+  landscape: Orizzontale
+  paper_and_options: CARTA E OPZIONI
+  paper_size: Formato carta
+  orientation: Orientamento
+  loading: Caricamento delle opzioni della stampante…
+  two_sided: Fronte/retro
+  off: "No"
+  long_edge: Lato lungo
+  short_edge: Lato corto
+  colour: Colore
+  black_white: Bianco e nero
+  paused_note: La stampante è in pausa. Il lavoro attende che venga ripresa.

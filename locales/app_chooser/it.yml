@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Apri con"
+  title: "Scegli un’applicazione"
+  title_file: "Apri “%{name}” con"
+  subtitle_both: "%{description} · richiesto da %{requester}"
+  subtitle_requester: "Richiesto da %{requester}"
+  none_can_open: "Nessuna applicazione può aprirlo"
+  no_match: "Nessuna applicazione corrisponde"
+  search: "Cerca applicazioni"
+  remember: "Usa sempre per questo tipo di file"
+  open: "Apri"

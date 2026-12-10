@@ -1,0 +1,15 @@
+_version: 1
+screenshot:
+  title: Take a Screenshot
+  subtitle_app: "%{app} wants a picture of your screen"
+  subtitle: An app wants a picture of your screen
+  screen: Screen
+  screen_detail: The whole screen is captured
+  entire_screen: Entire screen
+  pointer: Include pointer
+  pointer_detail: Show the mouse pointer in the picture
+  delay: Delay
+  delay_detail: Wait before taking the picture
+  no_delay: None
+  seconds: "%{n} s"
+  capture: Take Screenshot

@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Installa avviatore"
+  title: "Aggiungere questo avviatore?"
+  title_webapp: "Installare questa app web?"
+  subtitle: "%{app} vuole aggiungere un avviatore alle tue applicazioni."
+  name: "Nome"
+  install: "Installa"
