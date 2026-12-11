@@ -26,6 +26,18 @@
 # "auto", true (reduce motion) or false
 # reduced-motion = "auto"
 
+# While follow-mandara is on, two more namespaces are published from Mandara, live:
+#  - io.github.m0rf30.Palette: bg, fg, panel, surface, surface-raised, titlebar, border,
+#    accent, accent-fg, success, warning, error (and name), as "#rrggbb" or "#rrggbbaa",
+#    from ~/.config/gtk-4.0/mandara-colors.css.
+#  - org.gnome.desktop.interface: text-scaling-factor, font-name ("<ui_font> 11") and
+#    monospace-font-name from Mandara's [typography]; cursor-theme and cursor-size from
+#    [compositor.input.cursor], else XCURSOR_THEME / XCURSOR_SIZE of this process.
+# Keys set in [settings."<namespace>"] below override them one by one. With
+# follow-mandara = false neither is published.
+# [settings."io.github.m0rf30.Palette"]
+# accent = "#d8bafb"
+
 # Any other setting an application reads from the Settings portal. Quote the
 # namespace. Values map to D-Bus types: strings "s", integers "i", floats "d",
 # booleans "b", arrays "a" of their elements, tables "a{sv}".
