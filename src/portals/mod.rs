@@ -11,6 +11,7 @@ mod inhibit;
 mod lockdown;
 mod notification;
 mod print;
+mod remote_desktop;
 mod screencast;
 mod screenshot;
 mod settings;
@@ -24,6 +25,10 @@ use crate::{BUS_NAME, OBJECT_PATH, bridge::Ui};
 /// Connects to the session bus, serves every interface, then takes [`BUS_NAME`] (so no
 /// call arrives before the objects exist).
 pub async fn serve(ui: Ui, replace: bool) -> zbus::Result<Connection> {
+    // RemoteDesktop sessions live in ScreenCast's registry (the frontend selects their
+    // sources through ScreenCast).
+    let screencast = screencast::Portal::new(ui.clone());
+    let sessions = screencast.sessions();
     Builder::session()
         .serve_at(OBJECT_PATH, access::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, account::Portal::new(ui.clone()))
@@ -35,7 +40,11 @@ pub async fn serve(ui: Ui, replace: bool) -> zbus::Result<Connection> {
         .serve_at(OBJECT_PATH, lockdown::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, notification::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, print::Portal::new(ui.clone()))
-        .serve_at(OBJECT_PATH, screencast::Portal::new(ui.clone()))
+        .serve_at(
+            OBJECT_PATH,
+            remote_desktop::Portal::new(ui.clone(), sessions),
+        )
+        .serve_at(OBJECT_PATH, screencast)
         .serve_at(OBJECT_PATH, screenshot::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, settings::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, usb::Portal::new(ui.clone()))

@@ -1,0 +1,14 @@
+_version: 1
+remote_desktop:
+  window_title: Remote Control
+  title: Allow Remote Control?
+  subtitle_app_screen: "%{app} wants to control this computer and share your screen or a window"
+  subtitle_app: "%{app} wants to control this computer"
+  subtitle_screen: An app wants to control this computer and share your screen or a window
+  subtitle: An app wants to control this computer
+  keyboard: Keyboard
+  keyboard_detail: Press keys and type text
+  pointer: Mouse and touchpad
+  pointer_detail: Move the pointer, click and scroll
+  remember: Remember this choice
+  allow: Allow

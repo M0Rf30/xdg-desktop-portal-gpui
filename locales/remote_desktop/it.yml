@@ -1,0 +1,14 @@
+_version: 1
+remote_desktop:
+  window_title: Controllo remoto
+  title: Consentire il controllo remoto?
+  subtitle_app_screen: "%{app} vuole controllare questo computer e condividere lo schermo o una finestra"
+  subtitle_app: "%{app} vuole controllare questo computer"
+  subtitle_screen: Un'app vuole controllare questo computer e condividere lo schermo o una finestra
+  subtitle: Un'app vuole controllare questo computer
+  keyboard: Tastiera
+  keyboard_detail: Premere tasti e scrivere testo
+  pointer: Mouse e touchpad
+  pointer_detail: Muovere il puntatore, fare clic e scorrere
+  remember: Ricorda questa scelta
+  allow: Consenti

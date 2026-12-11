@@ -11,12 +11,17 @@
 //! monitors and windows by what identifies them (display identity, app id and title), and
 //! the frontend keeps it. A later `Start` with that data skips the dialog when every source
 //! still exists.
+//!
+//! The session registry is shared with `RemoteDesktop` ([`super::remote_desktop`]): the
+//! frontend runs `SelectSources` on a remote-desktop session and never calls `Start` here for
+//! it, so that interface's `Start` asks for the sources in the same dialog as the device
+//! permission and starts the cast through [`start_sources`].
 
 use std::{
     collections::HashMap,
     path::PathBuf,
     pin::pin,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
 
@@ -36,13 +41,16 @@ use zbus::{
     object_server::SignalEmitter, proxy, zvariant::Type,
 };
 
-use super::screenshot::sleep;
+use super::{
+    remote_desktop::{KEYBOARD, POINTER, Remote},
+    screenshot::sleep,
+};
 use crate::{
     APP_ID,
     bridge::{Ui, unblock},
     desktop,
     dialog::{self, Cancel, Confirm, Reply},
-    request::{self, Response, Results},
+    request::{self, Results},
     theme::Theme,
     widgets::{self, Kind},
 };
@@ -71,7 +79,7 @@ const RESTORE_VERSION: u32 = 1;
 const STREAM_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the frontend reads in `version`.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 
 type Properties<'a> = HashMap<&'a str, Variant<'a>>;
 type Dict = HashMap<String, OwnedVariant>;
@@ -149,9 +157,9 @@ trait Introspect {
 
 /// A monitor the compositor can record.
 #[derive(Clone, Debug, PartialEq)]
-struct Monitor {
+pub(super) struct Monitor {
     /// What `RecordMonitor` takes.
-    connector: String,
+    pub connector: String,
     /// Identity that survives a replug into another port: vendor, product and serial.
     key: String,
     name: String,
@@ -160,15 +168,15 @@ struct Monitor {
 
 /// A window the compositor can record.
 #[derive(Clone, Debug, PartialEq)]
-struct Toplevel {
-    id: u64,
+pub(super) struct Toplevel {
+    pub id: u64,
     /// Desktop ID without `.desktop`.
     app_id: String,
     title: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Source {
+pub(super) enum Source {
     Monitor(Monitor),
     Window(Toplevel),
     Virtual,
@@ -290,7 +298,7 @@ async fn inventory(connection: &Connection) -> (Vec<Monitor>, Vec<Toplevel>) {
 
 /// A source as remembered between sessions.
 #[derive(Clone, Debug, PartialEq)]
-enum Saved {
+pub(super) enum Saved {
     Monitor { key: String },
     Window { app_id: String, title: String },
     Virtual,
@@ -309,9 +317,16 @@ impl Saved {
     }
 }
 
-/// `restore_data` as `(suv)`: provider, layout version, and `a(uuss)` of (stream id, source
-/// type, first and second remembered string).
-fn encode_restore(sources: &[Source]) -> zbus::Result<OwnedVariant> {
+/// What a remembered selection holds: the devices of a remote-desktop session (none for a
+/// plain screen cast) and the sources.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Restored {
+    pub devices: u32,
+    pub sources: Vec<Saved>,
+}
+
+/// `a(uuss)` of (stream id, source type, first and second remembered string).
+fn sources_array(sources: &[Source]) -> zbus::Result<Array<'static>> {
     let element = <(u32, u32, String, String)>::SIGNATURE;
     let mut streams = Array::new(element);
     for (id, source) in sources.iter().enumerate() {
@@ -323,33 +338,11 @@ fn encode_restore(sources: &[Source]) -> zbus::Result<OwnedVariant> {
         let stream = Structure::from((id as u32, source.kind(), a, b));
         streams.append(Variant::Structure(stream))?;
     }
-    let data = Structure::builder()
-        .add_field(RESTORE_PROVIDER.to_string())
-        .add_field(RESTORE_VERSION)
-        .append_field(Variant::Variant(Box::new(Variant::Array(streams))))
-        .build()?;
-    Variant::Structure(data).try_into()
+    Ok(streams)
 }
 
-/// Reads what [`encode_restore`] wrote; `None` for other providers, versions or shapes.
-fn decode_restore(data: &OwnedVariant) -> Option<Vec<Saved>> {
-    let Variant::Structure(data) = Variant::from(data.try_clone().ok()?) else {
-        return None;
-    };
-    let [provider, version, payload] = data.fields() else {
-        return None;
-    };
-    if provider.downcast_ref::<&str>().ok()? != RESTORE_PROVIDER
-        || version.downcast_ref::<u32>().ok()? != RESTORE_VERSION
-    {
-        return None;
-    }
-    let Variant::Variant(payload) = payload else {
-        return None;
-    };
-    let Variant::Array(streams) = &**payload else {
-        return None;
-    };
+/// Reads what [`sources_array`] wrote.
+fn saved_sources(streams: &Array<'_>) -> Option<Vec<Saved>> {
     streams
         .iter()
         .map(|stream| {
@@ -372,6 +365,63 @@ fn decode_restore(data: &OwnedVariant) -> Option<Vec<Saved>> {
             }
         })
         .collect()
+}
+
+/// `restore_data` as `(suv)`: provider, layout version, and the payload: `a(uuss)` of the
+/// sources for a screen cast, `(ua(uuss))` of the device types and the sources for a
+/// remote-desktop session (`devices` other than 0).
+pub(super) fn encode_restore(devices: u32, sources: &[Source]) -> zbus::Result<OwnedVariant> {
+    let streams = Variant::Array(sources_array(sources)?);
+    let payload = if devices == 0 {
+        streams
+    } else {
+        Variant::Structure(
+            Structure::builder()
+                .add_field(devices)
+                .append_field(streams)
+                .build()?,
+        )
+    };
+    let data = Structure::builder()
+        .add_field(RESTORE_PROVIDER.to_string())
+        .add_field(RESTORE_VERSION)
+        .append_field(Variant::Variant(Box::new(payload)))
+        .build()?;
+    Variant::Structure(data).try_into()
+}
+
+/// Reads what [`encode_restore`] wrote; `None` for other providers, versions or shapes.
+pub(super) fn decode_restore(data: &OwnedVariant) -> Option<Restored> {
+    let Variant::Structure(data) = Variant::from(data.try_clone().ok()?) else {
+        return None;
+    };
+    let [provider, version, payload] = data.fields() else {
+        return None;
+    };
+    if provider.downcast_ref::<&str>().ok()? != RESTORE_PROVIDER
+        || version.downcast_ref::<u32>().ok()? != RESTORE_VERSION
+    {
+        return None;
+    }
+    let Variant::Variant(payload) = payload else {
+        return None;
+    };
+    match &**payload {
+        Variant::Array(streams) => Some(Restored {
+            devices: 0,
+            sources: saved_sources(streams)?,
+        }),
+        Variant::Structure(remote) => {
+            let [devices, Variant::Array(streams)] = remote.fields() else {
+                return None;
+            };
+            Some(Restored {
+                devices: devices.downcast_ref::<u32>().ok()?,
+                sources: saved_sources(streams)?,
+            })
+        }
+        _ => None,
+    }
 }
 
 /// Number of edits that turn `a` into `b`.
@@ -444,47 +494,123 @@ fn resolve(
     Some(sources)
 }
 
+/// The sources a remembered selection stands for now, for a request of `devices` and, when
+/// it asked for sources, `select`; `None` when the user has to be asked again. Remembered
+/// devices must cover the ones requested: permissions the user has since withdrawn (or never
+/// gave to this app) are not granted behind their back.
+pub(super) fn restore(
+    saved: &Restored,
+    devices: u32,
+    select: Option<&Selection>,
+    monitors: &[Monitor],
+    windows: &[Toplevel],
+) -> Option<Vec<Source>> {
+    if devices & !saved.devices != 0 {
+        return None;
+    }
+    match select {
+        None => Some(Vec::new()),
+        Some(select) => resolve(&saved.sources, select, monitors, windows),
+    }
+}
+
 // Sessions
 
 /// What `SelectSources` asked for.
-#[derive(Clone, Copy)]
-struct Selection {
-    types: u32,
-    multiple: bool,
-    cursor_mode: u32,
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Selection {
+    pub types: u32,
+    pub multiple: bool,
+    pub cursor_mode: u32,
 }
 
 /// A running compositor session.
-struct Cast {
+pub(super) struct Cast {
     session: MutterSessionProxy<'static>,
     /// Dropping it tells the watcher thread to stop listening.
     _watch: oneshot::Sender<()>,
 }
 
-struct State {
-    select: Selection,
-    persist_mode: u32,
-    restore: Option<Vec<Saved>>,
+pub(super) struct State {
+    /// `None` until `SelectSources`.
+    pub select: Option<Selection>,
+    pub persist_mode: u32,
+    pub restore: Option<Restored>,
     cast: Option<Cast>,
+    /// Present for a remote-desktop session, which the frontend drives through
+    /// `RemoteDesktop` only.
+    pub remote: Option<Remote>,
 }
 
 impl State {
-    fn new() -> Self {
+    pub fn new(remote: Option<Remote>) -> Self {
         Self {
-            select: Selection {
-                types: MONITOR,
-                multiple: false,
-                cursor_mode: CURSOR_HIDDEN,
-            },
+            select: None,
             persist_mode: 0,
             restore: None,
             cast: None,
+            remote,
         }
     }
 }
 
 /// Every portal session by handle.
-type Sessions = Arc<Mutex<HashMap<OwnedObjectPath, State>>>;
+pub(super) type Sessions = Arc<Mutex<HashMap<OwnedObjectPath, State>>>;
+
+/// Locks the registry; a panic elsewhere does not make it unusable.
+pub(super) fn lock(sessions: &Sessions) -> MutexGuard<'_, HashMap<OwnedObjectPath, State>> {
+    sessions.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Takes a session's state apart for closing: the remote-desktop devices go first (held keys
+/// and buttons are released and the virtual devices destroyed), then the cast is returned to
+/// be stopped.
+async fn dispose(state: State) -> Option<Cast> {
+    if let Some(remote) = state.remote {
+        // Dropping the injector waits for its thread.
+        unblock(move || drop(remote)).await;
+    }
+    state.cast
+}
+
+/// Stops the compositor session of a closed portal session.
+async fn stop(cast: Cast) {
+    let Cast { session, _watch } = cast;
+    drop(_watch);
+    if let Err(e) = session.stop().await {
+        log::debug!(
+            "compositor session {} already stopped: {e}",
+            session.inner().path()
+        );
+    }
+}
+
+/// Exports a new session object at `session_handle` and registers `state` for it. `false`
+/// when it could not be made, after logging why.
+pub(super) async fn open_session(
+    connection: &Connection,
+    sessions: &Sessions,
+    session_handle: OwnedObjectPath,
+    state: State,
+) -> bool {
+    let object = Session {
+        handle: session_handle.clone(),
+        sessions: sessions.clone(),
+    };
+    match connection.object_server().at(&session_handle, object).await {
+        Ok(None) => {}
+        Ok(Some(_)) => {
+            log::warn!("session {session_handle} already exists");
+            return false;
+        }
+        Err(e) => {
+            log::warn!("cannot export session {session_handle}: {e}");
+            return false;
+        }
+    }
+    lock(sessions).insert(session_handle, state);
+    true
+}
 
 /// The `org.freedesktop.impl.portal.Session` object the frontend closes.
 struct Session {
@@ -495,21 +621,11 @@ struct Session {
 #[zbus::interface(name = "org.freedesktop.impl.portal.Session")]
 impl Session {
     async fn close(&self, #[zbus(connection)] connection: &Connection) {
-        let cast = self
-            .sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.handle)
-            .and_then(|state| state.cast);
-        if let Some(cast) = cast {
-            let Cast { session, _watch } = cast;
-            drop(_watch);
-            if let Err(e) = session.stop().await {
-                log::debug!(
-                    "compositor session {} already stopped: {e}",
-                    session.inner().path()
-                );
-            }
+        let state = lock(&self.sessions).remove(&self.handle);
+        if let Some(state) = state
+            && let Some(cast) = dispose(state).await
+        {
+            stop(cast).await;
         }
         if let Err(e) = connection
             .object_server()
@@ -536,14 +652,11 @@ async fn closed_by_compositor(
     sessions: &Sessions,
     handle: &OwnedObjectPath,
 ) {
-    let known = sessions
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(handle)
-        .is_some();
-    if !known {
+    let Some(state) = lock(sessions).remove(handle) else {
         return;
-    }
+    };
+    // The compositor already ended the cast; what is left to release is the input devices.
+    drop(dispose(state).await);
     match SignalEmitter::new(connection, handle.clone()) {
         Ok(emitter) => {
             if let Err(e) = Session::closed(&emitter).await {
@@ -610,13 +723,62 @@ fn compositor_cursor_mode(mode: u32) -> u32 {
 }
 
 /// One stream of a started cast.
-struct Stream {
-    node: u32,
+pub(super) struct Stream {
+    pub node: u32,
+    pub source: Source,
+    /// The monitor's size in the compositor's coordinate space; what a remote-desktop client
+    /// addresses absolute positions in.
+    pub size: Option<(i32, i32)>,
     props: HashMap<String, OwnedVariant>,
 }
 
-fn variant<'a>(value: impl Into<Variant<'a>>) -> OwnedVariant {
+pub(super) fn variant<'a>(value: impl Into<Variant<'a>>) -> OwnedVariant {
     OwnedVariant::try_from(value.into()).expect("a value without file descriptors")
+}
+
+/// How often `pw-dump` is asked for a node the compositor has just announced, and how long
+/// to wait in between: the node can take a moment to reach the registry.
+const SERIAL_ATTEMPTS: u32 = 20;
+const SERIAL_RETRY: Duration = Duration::from_millis(50);
+
+/// The `object.serial` of PipeWire node `node` in `pw-dump`'s JSON.
+fn serial_in_dump(dump: &str, node: u32) -> Option<u64> {
+    let objects: serde_json::Value = serde_json::from_str(dump).ok()?;
+    let object = objects
+        .as_array()?
+        .iter()
+        .find(|o| o["id"] == node && o["type"] == "PipeWire:Interface:Node")?;
+    let serial = &object["info"]["props"]["object.serial"];
+    serial.as_u64().or_else(|| serial.as_str()?.parse().ok())
+}
+
+/// The PipeWire serial of `node`, which unlike the node id is never reused. There is no
+/// libpipewire to ask, so `pw-dump` does; `None` (logged) when it cannot be found.
+fn pipewire_serial(node: u32) -> Option<u64> {
+    for attempt in 0..SERIAL_ATTEMPTS {
+        if attempt > 0 {
+            std::thread::sleep(SERIAL_RETRY);
+        }
+        match std::process::Command::new("pw-dump")
+            .arg(node.to_string())
+            .stdin(std::process::Stdio::null())
+            .output()
+        {
+            Ok(output) if output.status.success() => {
+                let dump = String::from_utf8_lossy(&output.stdout);
+                if let Some(serial) = serial_in_dump(&dump, node) {
+                    return Some(serial);
+                }
+            }
+            Ok(output) => log::debug!("pw-dump {node} failed: {}", output.status),
+            Err(e) => {
+                log::warn!("cannot run pw-dump, so streams carry no pipewire-serial: {e}");
+                return None;
+            }
+        }
+    }
+    log::warn!("PipeWire node {node} is not listed by pw-dump: its stream has no pipewire-serial");
+    None
 }
 
 /// Records `sources` in a new compositor session, starts it, and waits for every PipeWire
@@ -658,13 +820,13 @@ async fn start_cast(
             .await?;
         // Subscribed before `Start`, which is when the node ids are published.
         let added = stream.receive_pipe_wire_stream_added().await?;
-        pending.push((id, source.kind(), stream, added));
+        pending.push((id, source.clone(), stream, added));
     }
     session.start().await?;
 
     let mut deadline = pin!(sleep(STREAM_TIMEOUT));
     let mut streams = Vec::new();
-    for (id, kind, stream, mut added) in pending {
+    for (id, source, stream, mut added) in pending {
         let node = match select(pin!(added.next()), &mut deadline).await {
             Either::Left((Some(signal), _)) => signal.args()?.node_id,
             _ => {
@@ -674,29 +836,79 @@ async fn start_cast(
             }
         };
         let params = stream.parameters().await.unwrap_or_default();
+        let kind = source.kind();
         let mut props = HashMap::new();
         props.insert("id".to_string(), variant(id.to_string()));
         props.insert("source_type".to_string(), variant(kind));
         // The portal defines a position for monitors only, and niri never learns a window's
         // size (it reports 1×1), so a window gets neither.
+        let size = pair(&params, "size").filter(|_| kind != WINDOW);
         if kind != WINDOW {
             if let Some(position) = pair(&params, "position") {
                 props.insert("position".to_string(), variant(Structure::from(position)));
             }
-            if let Some(size) = pair(&params, "size") {
+            if let Some(size) = size {
                 props.insert("size".to_string(), variant(Structure::from(size)));
             }
         }
         if let Some(mapping) = string(&params, "mapping-id") {
             props.insert("mapping_id".to_string(), variant(mapping));
         }
-        streams.push(Stream { node, props });
+        if let Some(serial) = unblock(move || pipewire_serial(node)).await {
+            props.insert("pipewire-serial".to_string(), variant(serial));
+        }
+        streams.push(Stream {
+            node,
+            source,
+            size,
+            props,
+        });
     }
     Ok((guard.disarm(), closed, streams))
 }
 
+/// Starts a compositor cast of `sources` for the session `session_handle` and keeps it with
+/// the session, so closing either ends both. `None` (logged) when it cannot be started or the
+/// session went away meanwhile.
+pub(super) async fn start_sources(
+    connection: &Connection,
+    sessions: &Sessions,
+    session_handle: &OwnedObjectPath,
+    sources: &[Source],
+    cursor_mode: u32,
+) -> Option<Vec<Stream>> {
+    let (session, closed, streams) = match start_cast(connection, sources, cursor_mode).await {
+        Ok(started) => started,
+        Err(e) => {
+            log::warn!("cannot start the screen cast: {e}");
+            return None;
+        }
+    };
+    let guard = Guard(Some(session));
+    let (watch_tx, watch_rx) = oneshot::channel();
+    {
+        let mut locked = lock(sessions);
+        let Some(state) = locked.get_mut(session_handle) else {
+            log::warn!("session {session_handle} closed while starting");
+            return None;
+        };
+        state.cast = Some(Cast {
+            session: guard.disarm(),
+            _watch: watch_tx,
+        });
+    }
+    watch(
+        connection.clone(),
+        session_handle.clone(),
+        sessions.clone(),
+        closed,
+        watch_rx,
+    );
+    Some(streams)
+}
+
 /// `a(ua{sv})`, what the frontend reads as `streams`.
-fn streams_value(streams: &[Stream]) -> zbus::Result<OwnedVariant> {
+pub(super) fn streams_value(streams: &[Stream]) -> zbus::Result<OwnedVariant> {
     let element = <(u32, HashMap<String, OwnedVariant>)>::SIGNATURE;
     let mut array = Array::new(element);
     for stream in streams {
@@ -754,6 +966,91 @@ async fn available_source_types() -> u32 {
     }
 }
 
+// Asking
+
+/// What starting a session needs from the user, or from what they remembered.
+pub(super) struct Ask {
+    pub app_id: String,
+    /// `None` for a remote-desktop session that selected no sources.
+    pub select: Option<Selection>,
+    /// The device types the app wants to control; 0 for a plain screen cast.
+    pub devices: u32,
+    pub persist_mode: u32,
+    pub restore: Option<Restored>,
+}
+
+/// What the user allowed.
+pub(super) struct Answer {
+    pub sources: Vec<Source>,
+    /// The device types granted, a subset of the ones asked for.
+    pub devices: u32,
+    /// The persist mode to hand back: the one asked for when the user agreed to be
+    /// remembered, 0 otherwise.
+    pub persist_mode: u32,
+}
+
+/// Resolves `ask` from what was remembered when that still holds, and with a dialog
+/// otherwise. `None` when the user cancelled.
+pub(super) async fn decide(ui: &Ui, connection: &Connection, ask: Ask) -> Option<Answer> {
+    let (monitors, windows) = match ask.select {
+        Some(_) => inventory(connection).await,
+        None => (Vec::new(), Vec::new()),
+    };
+    if let Some(saved) = &ask.restore
+        && let Some(sources) = restore(saved, ask.devices, ask.select.as_ref(), &monitors, &windows)
+    {
+        return Some(Answer {
+            sources,
+            devices: ask.devices,
+            persist_mode: ask.persist_mode,
+        });
+    }
+
+    let types = ask.select.map_or(0, |select| select.types);
+    let multiple = ask.select.is_some_and(|select| select.multiple);
+    let items = unblock(move || items(&monitors, &windows, types)).await;
+    let requester = (!ask.app_id.is_empty()).then_some(ask.app_id);
+    let requester = match requester {
+        Some(id) => Some(unblock(move || desktop::app_info(&id).name).await),
+        None => None,
+    };
+    let spec = Spec {
+        items,
+        types,
+        multiple,
+        devices: ask.devices,
+        can_remember: ask.persist_mode != 0,
+        requester,
+    };
+    let options = if ask.devices != 0 && types == 0 {
+        dialog::Options::new(
+            rust_i18n::t!("remote_desktop.window_title").into_owned(),
+            480.0,
+            320.0,
+        )
+    } else {
+        let title = if ask.devices != 0 {
+            rust_i18n::t!("remote_desktop.window_title")
+        } else {
+            rust_i18n::t!("screencast.window_title")
+        };
+        dialog::Options::new(title.into_owned(), 520.0, 600.0).resizable()
+    };
+    let Pick {
+        sources,
+        devices,
+        remember,
+    } = dialog::show(ui, options, move |reply, window, cx| {
+        Picker::new(spec, reply, window, cx)
+    })
+    .await?;
+    Some(Answer {
+        sources,
+        devices,
+        persist_mode: if remember { ask.persist_mode } else { 0 },
+    })
+}
+
 // The interface
 
 pub struct Portal {
@@ -775,6 +1072,32 @@ impl Portal {
             sessions: Sessions::default(),
         }
     }
+
+    /// The registry `RemoteDesktop` shares.
+    pub(super) fn sessions(&self) -> Sessions {
+        self.sessions.clone()
+    }
+}
+
+/// What `SelectSources` options say about the sources; `None` (logged) when the request
+/// cannot be served.
+async fn selected_sources(options: &HashMap<String, OwnedVariant>) -> Option<Selection> {
+    let types = option_u32(options, "types").unwrap_or(MONITOR);
+    let types = types & available_source_types().await;
+    let cursor_mode = option_u32(options, "cursor_mode").unwrap_or(CURSOR_HIDDEN);
+    if types == 0 || !matches!(cursor_mode, 1 | 2 | 4) {
+        log::warn!("unsupported sources ({types}) or cursor mode ({cursor_mode})");
+        return None;
+    }
+    let multiple = options
+        .get("multiple")
+        .and_then(|v| bool::try_from(v.try_clone().ok()?).ok())
+        .unwrap_or(false);
+    Some(Selection {
+        types,
+        multiple,
+        cursor_mode,
+    })
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.ScreenCast")]
@@ -794,6 +1117,7 @@ impl Portal {
         CURSOR_MODES
     }
 
+    #[zbus(out_args("response", "results"))]
     async fn create_session(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -801,34 +1125,29 @@ impl Portal {
         session_handle: OwnedObjectPath,
         _app_id: String,
         _options: HashMap<String, OwnedVariant>,
-    ) -> Response {
+    ) -> (u32, Results) {
         let sessions = self.sessions.clone();
-        let server = connection.object_server().clone();
+        let connection_for_work = connection.clone();
         let work = async move {
-            let object = Session {
-                handle: session_handle.clone(),
-                sessions: sessions.clone(),
-            };
-            match server.at(&session_handle, object).await {
-                Ok(None) => {}
-                Ok(Some(_)) => {
-                    log::warn!("session {session_handle} already exists");
-                    return request::failed();
-                }
-                Err(e) => {
-                    log::warn!("cannot export session {session_handle}: {e}");
-                    return request::failed();
-                }
+            let session_id = session_handle.to_string();
+            if !open_session(
+                &connection_for_work,
+                &sessions,
+                session_handle,
+                State::new(None),
+            )
+            .await
+            {
+                return request::failed();
             }
-            sessions
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(session_handle, State::new());
-            (request::SUCCESS, Results::new())
+            let mut results = Results::new();
+            results.insert("session_id".into(), variant(session_id));
+            (request::SUCCESS, results)
         };
         request::run(connection, handle, work).await
     }
 
+    #[zbus(out_args("response", "results"))]
     async fn select_sources(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -836,40 +1155,33 @@ impl Portal {
         session_handle: OwnedObjectPath,
         _app_id: String,
         options: HashMap<String, OwnedVariant>,
-    ) -> Response {
+    ) -> (u32, Results) {
         let sessions = self.sessions.clone();
         let work = async move {
-            let types = option_u32(&options, "types").unwrap_or(MONITOR);
-            let types = types & available_source_types().await;
-            let cursor_mode = option_u32(&options, "cursor_mode").unwrap_or(CURSOR_HIDDEN);
-            if types == 0 || !matches!(cursor_mode, 1 | 2 | 4) {
-                log::warn!("unsupported sources ({types}) or cursor mode ({cursor_mode})");
+            let Some(select) = selected_sources(&options).await else {
                 return request::failed();
-            }
-            let multiple = options
-                .get("multiple")
-                .and_then(|v| bool::try_from(v.try_clone().ok()?).ok())
-                .unwrap_or(false);
+            };
             let persist_mode = option_u32(&options, "persist_mode").unwrap_or(0);
             let restore = options.get("restore_data").and_then(decode_restore);
 
-            let mut sessions = sessions.lock().unwrap_or_else(|e| e.into_inner());
+            let mut sessions = lock(&sessions);
             let Some(state) = sessions.get_mut(&session_handle) else {
                 log::warn!("sources selected on unknown session {session_handle}");
                 return request::failed();
             };
-            state.select = Selection {
-                types,
-                multiple,
-                cursor_mode,
-            };
-            state.persist_mode = persist_mode;
-            state.restore = restore;
+            state.select = Some(select);
+            // A remote-desktop session remembers through `SelectDevices`, which the
+            // frontend has already run; it sends no persistence options here.
+            if state.remote.is_none() {
+                state.persist_mode = persist_mode;
+                state.restore = restore;
+            }
             (request::SUCCESS, Results::new())
         };
         request::run(connection, handle, work).await
     }
 
+    #[zbus(out_args("response", "results"))]
     async fn start(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -878,86 +1190,59 @@ impl Portal {
         app_id: String,
         _parent_window: String,
         _options: HashMap<String, OwnedVariant>,
-    ) -> Response {
+    ) -> (u32, Results) {
         let ui = self.ui.clone();
         let sessions = self.sessions.clone();
         let connection_for_work = connection.clone();
         let work = async move {
             let connection = connection_for_work;
             let (select, persist_mode, restore) = {
-                let sessions = sessions.lock().unwrap_or_else(|e| e.into_inner());
+                let sessions = lock(&sessions);
                 let Some(state) = sessions.get(&session_handle) else {
                     log::warn!("start of unknown session {session_handle}");
                     return request::failed();
                 };
+                if state.remote.is_some() {
+                    log::warn!("session {session_handle} belongs to RemoteDesktop");
+                    return request::failed();
+                }
                 if state.cast.is_some() {
                     log::warn!("session {session_handle} is already started");
                     return request::failed();
                 }
-                (state.select, state.persist_mode, state.restore.clone())
-            };
-
-            let (monitors, windows) = inventory(&connection).await;
-            let restored = restore.and_then(|saved| resolve(&saved, &select, &monitors, &windows));
-            let (sources, persist_mode) = match restored {
-                Some(sources) => (sources, persist_mode),
-                None => {
-                    let requester = (!app_id.is_empty()).then_some(app_id);
-                    let types = select.types;
-                    let multiple = select.multiple;
-                    let can_remember = persist_mode != 0;
-                    let items = unblock(move || items(&monitors, &windows, types)).await;
-                    let requester = match requester {
-                        Some(id) => Some(unblock(move || desktop::app_info(&id).name).await),
-                        None => None,
-                    };
-                    let spec = Spec {
-                        items,
-                        types,
-                        multiple,
-                        can_remember,
-                        requester,
-                    };
-                    let picked = dialog::show(
-                        &ui,
-                        dialog::Options::new(
-                            rust_i18n::t!("screencast.window_title").into_owned(),
-                            520.0,
-                            600.0,
-                        )
-                        .resizable(),
-                        move |reply, window, cx| Picker::new(spec, reply, window, cx),
-                    )
-                    .await;
-                    let Some(Pick { sources, remember }) = picked else {
-                        return request::cancelled();
-                    };
-                    (sources, if remember { persist_mode } else { 0 })
-                }
-            };
-
-            let (session, closed, streams) =
-                match start_cast(&connection, &sources, select.cursor_mode).await {
-                    Ok(started) => started,
-                    Err(e) => {
-                        log::warn!("cannot start the screen cast: {e}");
-                        return request::failed();
-                    }
-                };
-            let guard = Guard(Some(session));
-            let (watch_tx, watch_rx) = oneshot::channel();
-            {
-                let mut locked = sessions.lock().unwrap_or_else(|e| e.into_inner());
-                let Some(state) = locked.get_mut(&session_handle) else {
-                    log::warn!("session {session_handle} closed while starting");
+                let Some(select) = state.select else {
+                    log::warn!("session {session_handle} has no sources selected");
                     return request::failed();
                 };
-                state.cast = Some(Cast {
-                    session: guard.disarm(),
-                    _watch: watch_tx,
-                });
-            }
-            watch(connection, session_handle, sessions, closed, watch_rx);
+                (select, state.persist_mode, state.restore.clone())
+            };
+
+            let ask = Ask {
+                app_id,
+                select: Some(select),
+                devices: 0,
+                persist_mode,
+                restore,
+            };
+            let Some(Answer {
+                sources,
+                persist_mode,
+                ..
+            }) = decide(&ui, &connection, ask).await
+            else {
+                return request::cancelled();
+            };
+            let Some(streams) = start_sources(
+                &connection,
+                &sessions,
+                &session_handle,
+                &sources,
+                select.cursor_mode,
+            )
+            .await
+            else {
+                return request::failed();
+            };
 
             let mut results = Results::new();
             match streams_value(&streams) {
@@ -970,7 +1255,7 @@ impl Portal {
                 }
             }
             if persist_mode != 0 {
-                match encode_restore(&sources) {
+                match encode_restore(0, &sources) {
                     Ok(data) => {
                         results.insert("persist_mode".into(), variant(persist_mode));
                         results.insert("restore_data".into(), data);
@@ -1040,17 +1325,35 @@ fn items(monitors: &[Monitor], windows: &[Toplevel], types: u32) -> Vec<Item> {
 
 struct Spec {
     items: Vec<Item>,
-    /// Source types the app may pick from.
+    /// Source types the app may pick from; 0 when it wants none.
     types: u32,
     multiple: bool,
+    /// Device types the app wants to control; 0 for a plain screen cast.
+    devices: u32,
     can_remember: bool,
     requester: Option<String>,
 }
 
 struct Pick {
     sources: Vec<Source>,
+    /// The device types the user left allowed.
+    devices: u32,
     remember: bool,
 }
+
+/// The device types a remote-desktop dialog can ask about, with their labels.
+const DEVICE_ROWS: [(u32, &str, &str); 2] = [
+    (
+        KEYBOARD,
+        "remote_desktop.keyboard",
+        "remote_desktop.keyboard_detail",
+    ),
+    (
+        POINTER,
+        "remote_desktop.pointer",
+        "remote_desktop.pointer_detail",
+    ),
+];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -1088,6 +1391,10 @@ struct Picker {
     tabs: Vec<Tab>,
     tab: Tab,
     multiple: bool,
+    /// Whether sources are being asked about, or only device permission.
+    sources: bool,
+    /// The device types asked for, and whether each is still allowed.
+    devices: Vec<(u32, bool)>,
     can_remember: bool,
     remember: bool,
     requester: Option<String>,
@@ -1117,6 +1424,12 @@ impl Picker {
             tabs,
             tab,
             multiple: spec.multiple,
+            sources: spec.types != 0,
+            devices: DEVICE_ROWS
+                .iter()
+                .filter(|(device, ..)| spec.devices & device != 0)
+                .map(|(device, ..)| (*device, true))
+                .collect(),
             can_remember: spec.can_remember,
             remember: true,
             requester: spec.requester,
@@ -1178,8 +1491,15 @@ impl Picker {
         cx.notify();
     }
 
+    /// Something is chosen for every part the dialog asks about: a source, if it asks for
+    /// one, and at least one device, if it asks for any.
+    fn can_confirm(&self) -> bool {
+        (!self.sources || !self.selected.is_empty())
+            && (self.devices.is_empty() || self.devices.iter().any(|(_, allowed)| *allowed))
+    }
+
     fn confirm(&mut self, window: &mut Window) {
-        if self.selected.is_empty() {
+        if !self.can_confirm() {
             return;
         }
         let sources = self
@@ -1187,11 +1507,33 @@ impl Picker {
             .iter()
             .map(|&i| self.items[i].source.clone())
             .collect();
+        let devices = self
+            .devices
+            .iter()
+            .filter(|(_, allowed)| *allowed)
+            .fold(0, |mask, (device, _)| mask | device);
         let remember = self.can_remember && self.remember;
-        self.reply.send(Pick { sources, remember }, window);
+        self.reply.send(
+            Pick {
+                sources,
+                devices,
+                remember,
+            },
+            window,
+        );
     }
 
     fn subtitle(&self, types: u32) -> SharedString {
+        if !self.devices.is_empty() {
+            return match (self.requester.as_deref(), self.sources) {
+                (Some(app), true) => rust_i18n::t!("remote_desktop.subtitle_app_screen", app = app),
+                (Some(app), false) => rust_i18n::t!("remote_desktop.subtitle_app", app = app),
+                (None, true) => rust_i18n::t!("remote_desktop.subtitle_screen"),
+                (None, false) => rust_i18n::t!("remote_desktop.subtitle"),
+            }
+            .into_owned()
+            .into();
+        }
         let screen = types & (MONITOR | VIRTUAL) != 0;
         let window = types & WINDOW != 0;
         match (self.requester.as_deref(), screen, window) {
@@ -1215,7 +1557,48 @@ impl Render for Picker {
             .items
             .iter()
             .fold(0, |types, item| types | item.source.kind());
-        let can_share = !self.selected.is_empty();
+        let can_share = self.can_confirm();
+        let controls = !self.devices.is_empty();
+
+        let devices = div().flex().flex_col().flex_none().gap_2().children(
+            self.devices
+                .iter()
+                .enumerate()
+                .map(|(index, (device, allowed))| {
+                    let &(_, label, detail) = DEVICE_ROWS
+                        .iter()
+                        .find(|(kind, ..)| kind == device)
+                        .expect("every device has a row");
+                    div()
+                        .id(("device", index))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .cursor_pointer()
+                        .child(widgets::checkbox(("device-box", index), *allowed, &t))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(t.fg)
+                                        .child(rust_i18n::t!(label).into_owned()),
+                                )
+                                .child(
+                                    div()
+                                        .map(widgets::small)
+                                        .text_color(t.muted)
+                                        .child(rust_i18n::t!(detail).into_owned()),
+                                ),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.devices[index].1 = !this.devices[index].1;
+                            cx.notify();
+                        }))
+                }),
+        );
 
         let tabs = div()
             .flex()
@@ -1341,10 +1724,14 @@ impl Render for Picker {
             .cursor_pointer()
             .child(widgets::checkbox("remember-box", self.remember, &t))
             .child(
-                div()
-                    .text_sm()
-                    .text_color(t.fg_2)
-                    .child(rust_i18n::t!("screencast.remember").into_owned()),
+                div().text_sm().text_color(t.fg_2).child(
+                    if controls {
+                        rust_i18n::t!("remote_desktop.remember")
+                    } else {
+                        rust_i18n::t!("screencast.remember")
+                    }
+                    .into_owned(),
+                ),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.remember = !this.remember;
@@ -1367,14 +1754,22 @@ impl Render for Picker {
             }))
             .child(dialog::header(
                 Some(widgets::icon("screencast-monitor", 28.0, t.accent).into_any_element()),
-                rust_i18n::t!("screencast.title").into_owned(),
+                if controls {
+                    rust_i18n::t!("remote_desktop.title")
+                } else {
+                    rust_i18n::t!("screencast.title")
+                }
+                .into_owned(),
                 Some(self.subtitle(types)),
                 &t,
             ))
             .child(
                 dialog::body()
-                    .when(self.tabs.len() > 1, |body| body.child(tabs))
-                    .child(list),
+                    .when(controls, |body| body.child(devices))
+                    .when(self.sources, |body| {
+                        body.when(self.tabs.len() > 1, |body| body.child(tabs))
+                            .child(list)
+                    }),
             )
             .child(
                 dialog::footer(&t)
@@ -1394,7 +1789,12 @@ impl Render for Picker {
                     .child(
                         widgets::button(
                             "share",
-                            rust_i18n::t!("screencast.share").into_owned(),
+                            if controls {
+                                rust_i18n::t!("remote_desktop.allow")
+                            } else {
+                                rust_i18n::t!("screencast.share")
+                            }
+                            .into_owned(),
                             Kind::Primary,
                             !can_share,
                             &t,
@@ -1443,20 +1843,107 @@ mod tests {
             Source::Window(window(7, "org.mozilla.firefox", "Inbox — Mozilla Firefox")),
             Source::Virtual,
         ];
-        let data = encode_restore(&sources).expect("encodes");
+        let data = encode_restore(0, &sources).expect("encodes");
         assert_eq!(
             decode_restore(&data),
-            Some(vec![
-                Saved::Monitor {
-                    key: "BOE 0x0A85 eDP-1".into()
-                },
-                Saved::Window {
-                    app_id: "org.mozilla.firefox".into(),
-                    title: "Inbox — Mozilla Firefox".into()
-                },
-                Saved::Virtual,
-            ])
+            Some(Restored {
+                devices: 0,
+                sources: saved_sources_of(&sources),
+            })
         );
+    }
+
+    fn saved_sources_of(sources: &[Source]) -> Vec<Saved> {
+        sources.iter().map(Saved::of).collect()
+    }
+
+    #[test]
+    fn remote_desktop_restore_data_keeps_the_devices() {
+        let sources = vec![
+            Source::Monitor(monitor("DP-2", "DEL 0x1234 SN1")),
+            Source::Window(window(3, "term", "work")),
+        ];
+        let data = encode_restore(KEYBOARD | POINTER, &sources).expect("encodes");
+        assert_eq!(
+            decode_restore(&data),
+            Some(Restored {
+                devices: KEYBOARD | POINTER,
+                sources: vec![
+                    Saved::Monitor {
+                        key: "DEL 0x1234 SN1".into()
+                    },
+                    Saved::Window {
+                        app_id: "term".into(),
+                        title: "work".into()
+                    },
+                ],
+            })
+        );
+        // Without sources: a session that only injects input.
+        let data = encode_restore(POINTER, &[]).expect("encodes");
+        assert_eq!(
+            decode_restore(&data),
+            Some(Restored {
+                devices: POINTER,
+                sources: Vec::new(),
+            })
+        );
+    }
+
+    #[test]
+    fn remembered_devices_must_cover_the_ones_requested() {
+        let monitors = [monitor("eDP-1", "k")];
+        let saved = Restored {
+            devices: POINTER,
+            sources: vec![Saved::Monitor { key: "k".into() }],
+        };
+        let select = selection(MONITOR, false);
+        assert_eq!(
+            restore(&saved, POINTER, Some(&select), &monitors, &[]),
+            Some(vec![Source::Monitor(monitors[0].clone())])
+        );
+        // The app now also wants the keyboard: ask again.
+        assert_eq!(
+            restore(&saved, KEYBOARD | POINTER, Some(&select), &monitors, &[]),
+            None
+        );
+        // Asking for less than was granted is fine.
+        let both = Restored {
+            devices: KEYBOARD | POINTER,
+            ..saved.clone()
+        };
+        assert!(restore(&both, POINTER, Some(&select), &monitors, &[]).is_some());
+    }
+
+    #[test]
+    fn a_session_without_sources_restores_with_none() {
+        let saved = Restored {
+            devices: KEYBOARD,
+            sources: vec![Saved::Monitor { key: "gone".into() }],
+        };
+        assert_eq!(restore(&saved, KEYBOARD, None, &[], &[]), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_stream_is_found_in_pw_dump_by_node_id() {
+        let dump = r#"[
+            {"id": 41, "type": "PipeWire:Interface:Port", "info": {"props": {"object.serial": 5}}},
+            {"id": 42, "type": "PipeWire:Interface:Node",
+             "info": {"props": {"object.serial": 1234, "node.name": "niri"}}}
+        ]"#;
+        assert_eq!(serial_in_dump(dump, 42), Some(1234));
+        // Only nodes count, and only the one asked for.
+        assert_eq!(serial_in_dump(dump, 41), None);
+        assert_eq!(serial_in_dump(dump, 43), None);
+        assert_eq!(serial_in_dump("[]", 42), None);
+        assert_eq!(serial_in_dump("", 42), None);
+    }
+
+    #[test]
+    fn a_serial_printed_as_a_string_still_reads() {
+        let dump = r#"[{"id": 7, "type": "PipeWire:Interface:Node",
+            "info": {"props": {"object.serial": "98765432101"}}}]"#;
+        assert_eq!(serial_in_dump(dump, 7), Some(98_765_432_101));
     }
 
     #[test]
