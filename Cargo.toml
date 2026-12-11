@@ -26,6 +26,7 @@ notify = "9.0.0"
 percent-encoding = "2.3.2"
 png = "0.18"
 nix = { version = "0.32.0", features = ["user", "fs"] }
+libc = "0.2"
 # Input injection (src/virtual_input.rs): a Wayland client of its own, built from the crates
 # gpui's Wayland platform already pulls in.
 calloop = "0.14"

@@ -41,6 +41,13 @@ pub fn bind_keys(cx: &mut App) {
 pub struct Reply<T>(Option<oneshot::Sender<T>>);
 
 impl<T> Reply<T> {
+    /// A reply and the end that receives its answer, for tests of views.
+    #[cfg(test)]
+    pub fn for_test() -> (Self, oneshot::Receiver<T>) {
+        let (tx, rx) = oneshot::channel();
+        (Self(Some(tx)), rx)
+    }
+
     /// Sends the answer and closes the window. Later calls do nothing.
     pub fn send(&mut self, value: T, window: &mut Window) {
         if let Some(tx) = self.0.take() {

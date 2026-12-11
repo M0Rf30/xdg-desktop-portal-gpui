@@ -7,6 +7,7 @@ mod app_chooser;
 mod background;
 mod dynamic_launcher;
 mod email;
+mod file_chooser;
 mod inhibit;
 mod lockdown;
 mod notification;
@@ -36,6 +37,7 @@ pub async fn serve(ui: Ui, replace: bool) -> zbus::Result<Connection> {
         .serve_at(OBJECT_PATH, background::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, dynamic_launcher::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, email::Portal::new(ui.clone()))
+        .serve_at(OBJECT_PATH, file_chooser::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, inhibit::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, lockdown::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, notification::Portal::new(ui.clone()))

@@ -151,7 +151,7 @@ fn flatten(dict: &Dict) -> BTreeMap<String, String> {
 }
 
 /// GTK's mnemonic marker removed from a button label: `_Print` → `Print`, `__` → `_`.
-fn accept_label(label: &str) -> String {
+pub(super) fn accept_label(label: &str) -> String {
     let mut out = String::with_capacity(label.len());
     let mut chars = label.chars();
     while let Some(c) = chars.next() {
