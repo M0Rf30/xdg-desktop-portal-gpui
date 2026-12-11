@@ -382,7 +382,12 @@ impl Translator {
             }
             Input::Text(text) => {
                 for c in text.chars() {
-                    let keysym = xkb::utf32_to_keysym(c.into()).raw();
+                    // Older libxkbcommon maps NUL to the Unicode keysym 0x1000000
+                    // instead of NoSymbol, so it is skipped here by hand.
+                    let keysym = match c {
+                        '\0' => 0,
+                        c => xkb::utf32_to_keysym(c.into()).raw(),
+                    };
                     if keysym == 0 {
                         log::debug!("no keysym for {c:?}: dropped from typed text");
                         continue;
