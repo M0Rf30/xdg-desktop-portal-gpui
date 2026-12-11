@@ -15,9 +15,13 @@
 //! position of floating windows only; for a tiled window niri does not say where on the
 //! screen it is, so absolute motion on its stream is refused.
 //!
+//! `ConnectToEIS` gives the app an EIS connection ([`crate::eis`]) to the same injector,
+//! instead of the `Notify*` calls: like the frontend, a session that has connected refuses
+//! them from then on, and connects only once. Its absolute pointer reaches the monitors the
+//! session shares (every monitor when it shares nothing), as niri lays them out.
+//!
 //! No touchscreen is offered: neither niri nor the protocols it implements can inject touch
-//! points. `ConnectToEIS` and the clipboard are other interfaces' work; [`Remote`] has the
-//! state they hook into.
+//! points. The clipboard is another interface's work; [`Remote`] has the state it hooks into.
 
 use std::{
     collections::HashMap,
@@ -36,6 +40,7 @@ use super::screencast::{
 };
 use crate::{
     bridge::{Ui, unblock},
+    eis,
     request::{self, Results},
     virtual_input::{self, Axis, Devices, Injector},
 };
@@ -67,13 +72,47 @@ pub(super) struct Remote {
 
 /// A started session: what the user allowed, and the means to act on it.
 struct Started {
+    /// The EIS server, which has to end before the injector it drives.
+    eis: Mutex<Eis>,
     /// The device types the user granted.
     granted: u32,
-    injector: Injector,
+    injector: Arc<Injector>,
+    /// The monitors the session shares, `None` when it shares no screen.
+    shared: Option<Vec<Shared>>,
     /// What each stream's absolute positions mean, by PipeWire node.
     targets: HashMap<u32, Target>,
     /// niri's view of its windows, for the window streams.
     niri: Mutex<Option<Arc<Snapshot>>>,
+}
+
+/// A session's EIS connection.
+enum Eis {
+    Idle,
+    /// `ConnectToEIS` is making the server; a second call must not start another.
+    Connecting,
+    /// Dropping the server disconnects the client.
+    Serving {
+        _server: eis::Server,
+    },
+}
+
+/// A monitor stream of the session.
+#[derive(Clone, Debug, PartialEq)]
+struct Shared {
+    connector: String,
+    mapping_id: Option<String>,
+}
+
+impl Shared {
+    fn of(stream: &Stream) -> Option<Self> {
+        match &stream.source {
+            Source::Monitor(monitor) => Some(Self {
+                connector: monitor.connector.clone(),
+                mapping_id: stream.mapping_id(),
+            }),
+            Source::Window(_) | Source::Virtual => None,
+        }
+    }
 }
 
 /// What a stream's coordinates are relative to.
@@ -172,16 +211,86 @@ fn niri_request(stream: &mut BufReader<UnixStream>, request: &str) -> std::io::R
     }
 }
 
-fn fetch_snapshot() -> std::io::Result<Snapshot> {
+fn niri_connect() -> std::io::Result<BufReader<UnixStream>> {
     let socket = std::env::var_os("NIRI_SOCKET")
         .ok_or_else(|| std::io::Error::other("NIRI_SOCKET is not set"))?;
-    let mut stream = BufReader::new(UnixStream::connect(socket)?);
+    Ok(BufReader::new(UnixStream::connect(socket)?))
+}
+
+fn fetch_outputs() -> std::io::Result<Value> {
+    niri_request(&mut niri_connect()?, "Outputs")
+}
+
+fn fetch_snapshot() -> std::io::Result<Snapshot> {
+    let mut stream = niri_connect()?;
     Ok(Snapshot {
         at: Instant::now(),
         windows: niri_request(&mut stream, "Windows")?,
         workspaces: niri_request(&mut stream, "Workspaces")?,
         outputs: niri_request(&mut stream, "Outputs")?,
     })
+}
+
+/// The regions of the absolute pointer from niri's `Outputs`: the enabled outputs in `shared`
+/// (all of them when `None`), in niri's logical layout moved so that it starts at the
+/// origin, as EI offsets cannot be negative.
+fn eis_regions(outputs: &Value, shared: Option<&[Shared]>) -> Vec<eis::Region> {
+    struct Found {
+        output: String,
+        x: i64,
+        y: i64,
+        width: u32,
+        height: u32,
+        scale: f32,
+        mapping_id: Option<String>,
+    }
+    let mut found: Vec<Found> = outputs
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, output)| {
+            let logical = &output["logical"];
+            let (width, height) = (
+                u32::try_from(logical["width"].as_u64()?).ok()?,
+                u32::try_from(logical["height"].as_u64()?).ok()?,
+            );
+            let mapping_id = match shared {
+                None => None,
+                Some(shared) => shared
+                    .iter()
+                    .find(|s| &s.connector == name)?
+                    .mapping_id
+                    .clone(),
+            };
+            Some(Found {
+                output: name.clone(),
+                x: logical["x"].as_i64()?,
+                y: logical["y"].as_i64()?,
+                width,
+                height,
+                scale: logical["scale"].as_f64().unwrap_or(1.0) as f32,
+                mapping_id,
+            })
+        })
+        .filter(|f| f.width > 0 && f.height > 0)
+        .collect();
+    found.sort_by(|a, b| (a.y, a.x, &a.output).cmp(&(b.y, b.x, &b.output)));
+    let left = found.iter().map(|f| f.x).min().unwrap_or(0);
+    let top = found.iter().map(|f| f.y).min().unwrap_or(0);
+    found
+        .into_iter()
+        .filter_map(|f| {
+            Some(eis::Region {
+                x: u32::try_from(f.x - left).ok()?,
+                y: u32::try_from(f.y - top).ok()?,
+                output: f.output,
+                width: f.width,
+                height: f.height,
+                scale: f.scale,
+                mapping_id: f.mapping_id,
+            })
+        })
+        .collect()
 }
 
 fn pair(value: &Value) -> Option<(f64, f64)> {
@@ -229,6 +338,29 @@ fn place_window(snapshot: &Snapshot, id: u64) -> Result<Placement, String> {
 }
 
 impl Started {
+    /// What the EIS server offers: what the user granted, and where the pointer may go.
+    async fn eis_config(&self) -> eis::Config {
+        let pointer = self.granted & POINTER != 0;
+        let regions = if pointer {
+            match unblock(fetch_outputs).await {
+                Ok(outputs) => eis_regions(&outputs, self.shared.as_deref()),
+                Err(e) => {
+                    log::warn!(
+                        "cannot ask niri for the monitors, so there is no absolute pointer: {e}"
+                    );
+                    Vec::new()
+                }
+            }
+        } else {
+            Vec::new()
+        };
+        eis::Config {
+            keyboard: self.granted & KEYBOARD != 0,
+            pointer,
+            regions,
+        }
+    }
+
     /// niri's current view, refreshed when older than [`SNAPSHOT_TTL`].
     async fn snapshot(&self) -> std::io::Result<Arc<Snapshot>> {
         let cached = self.niri.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -299,6 +431,10 @@ async fn available_devices() -> u32 {
     })
 }
 
+fn lock_eis(started: &Started) -> std::sync::MutexGuard<'_, Eis> {
+    started.eis.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 // The interface
 
 pub struct Portal {
@@ -311,10 +447,10 @@ impl Portal {
         Self { ui, sessions }
     }
 
-    /// The started session `session`, if the user granted it `device`.
-    fn started(&self, session: &OwnedObjectPath, device: u32) -> fdo::Result<Arc<Started>> {
+    /// The started remote-desktop session `session`.
+    fn started_session(&self, session: &OwnedObjectPath) -> fdo::Result<Arc<Started>> {
         let sessions = lock(&self.sessions);
-        let started = sessions
+        sessions
             .get(session)
             .and_then(|state| state.remote.as_ref())
             .ok_or_else(|| {
@@ -322,7 +458,18 @@ impl Portal {
             })?
             .started
             .clone()
-            .ok_or_else(|| fdo::Error::Failed(format!("{session} is not started")))?;
+            .ok_or_else(|| fdo::Error::Failed(format!("{session} is not started")))
+    }
+
+    /// The started session `session`, if it takes `Notify*` calls and the user granted it
+    /// `device`.
+    fn started(&self, session: &OwnedObjectPath, device: u32) -> fdo::Result<Arc<Started>> {
+        let started = self.started_session(session)?;
+        if !matches!(*lock_eis(&started), Eis::Idle) {
+            return Err(fdo::Error::Failed(
+                "Session is not allowed to call Notify methods: it uses EIS".into(),
+            ));
+        }
         if started.granted & device == 0 {
             return Err(fdo::Error::AccessDenied(
                 "the user did not allow this kind of device".into(),
@@ -528,8 +675,10 @@ impl Portal {
             }
 
             let started = Started {
+                eis: Mutex::new(Eis::Idle),
                 granted,
-                injector,
+                injector: Arc::new(injector),
+                shared: select.map(|_| streams.iter().filter_map(Shared::of).collect()),
                 targets: streams.iter().filter_map(Target::of).collect(),
                 niri: Mutex::new(None),
             };
@@ -648,6 +797,37 @@ impl Portal {
             .injector
             .keysym(keysym as u32, state);
         Ok(())
+    }
+
+    #[zbus(name = "ConnectToEIS", out_args("fd"))]
+    async fn connect_to_eis(
+        &self,
+        session_handle: OwnedObjectPath,
+        _app_id: String,
+        _options: HashMap<String, OwnedVariant>,
+    ) -> fdo::Result<zbus::OwnedFd> {
+        let started = self.started_session(&session_handle)?;
+        {
+            let mut eis = lock_eis(&started);
+            if !matches!(*eis, Eis::Idle) {
+                return Err(fdo::Error::Failed("Session is already connected".into()));
+            }
+            *eis = Eis::Connecting;
+        }
+        let config = started.eis_config().await;
+        let injector = started.injector.clone();
+        let served = unblock(move || eis::Server::start(config, injector)).await;
+        let mut eis = lock_eis(&started);
+        match served {
+            Ok((server, fd)) => {
+                *eis = Eis::Serving { _server: server };
+                Ok(fd.into())
+            }
+            Err(e) => {
+                *eis = Eis::Idle;
+                Err(fdo::Error::Failed(format!("cannot serve EIS: {e}")))
+            }
+        }
     }
 
     // Touch is never granted (see the module docs), so these only say so.
@@ -782,6 +962,56 @@ mod tests {
         let snapshot = snapshot(json!([window(7, 2, json!([0.0, 0.0]))]));
         assert!(place_window(&snapshot, 7).is_err(), "inactive workspace");
         assert!(place_window(&snapshot, 8).is_err(), "unknown window");
+    }
+
+    fn layout() -> Value {
+        json!({
+            "eDP-1": {"logical": {"x": 0, "y": 100, "width": 1536, "height": 864, "scale": 1.25}},
+            "DP-1": {"logical": {"x": -1920, "y": 0, "width": 1920, "height": 1080, "scale": 1.0}},
+            "HDMI-A-1": {"logical": null},
+        })
+    }
+
+    fn summary(regions: &[eis::Region]) -> Vec<(&str, u32, u32, u32, u32)> {
+        regions
+            .iter()
+            .map(|r| (r.output.as_str(), r.x, r.y, r.width, r.height))
+            .collect()
+    }
+
+    #[test]
+    fn eis_regions_start_at_the_origin_and_skip_disabled_outputs() {
+        let regions = eis_regions(&layout(), None);
+        assert_eq!(
+            summary(&regions),
+            [("DP-1", 0, 0, 1920, 1080), ("eDP-1", 1920, 100, 1536, 864)]
+        );
+        assert_eq!(regions[1].scale, 1.25);
+        assert!(regions.iter().all(|r| r.mapping_id.is_none()));
+    }
+
+    #[test]
+    fn a_session_with_a_cast_reaches_only_the_monitors_it_shares() {
+        let shared = [
+            Shared {
+                connector: "eDP-1".into(),
+                mapping_id: Some("stream-1".into()),
+            },
+            Shared {
+                connector: "HDMI-A-1".into(),
+                mapping_id: None,
+            },
+        ];
+        let regions = eis_regions(&layout(), Some(&shared));
+        assert_eq!(summary(&regions), [("eDP-1", 0, 0, 1536, 864)]);
+        assert_eq!(regions[0].mapping_id.as_deref(), Some("stream-1"));
+        assert!(eis_regions(&layout(), Some(&[])).is_empty());
+    }
+
+    #[test]
+    fn eis_regions_of_an_unreadable_reply_are_empty() {
+        assert!(eis_regions(&json!(null), None).is_empty());
+        assert!(eis_regions(&json!({"eDP-1": {"logical": {"x": 0}}}), None).is_empty());
     }
 
     #[test]

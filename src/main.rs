@@ -8,6 +8,7 @@ mod bridge;
 mod config;
 mod desktop;
 mod dialog;
+mod eis;
 mod i18n;
 mod input;
 

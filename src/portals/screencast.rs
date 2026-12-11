@@ -732,6 +732,13 @@ pub(super) struct Stream {
     props: HashMap<String, OwnedVariant>,
 }
 
+impl Stream {
+    /// What the compositor calls this stream, for pairing it with a remote-desktop region.
+    pub fn mapping_id(&self) -> Option<String> {
+        String::try_from(self.props.get("mapping_id")?.try_clone().ok()?).ok()
+    }
+}
+
 pub(super) fn variant<'a>(value: impl Into<Variant<'a>>) -> OwnedVariant {
     OwnedVariant::try_from(value.into()).expect("a value without file descriptors")
 }

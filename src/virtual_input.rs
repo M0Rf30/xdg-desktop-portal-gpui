@@ -11,8 +11,8 @@
 //!
 //! Every method queues the event and returns at once; the events reach the compositor in
 //! call order. [`Injector::connect`] and [`available`] block on Wayland round trips, so call
-//! them from [`crate::bridge::unblock`]. A later EIS server drives the same devices by
-//! translating libei events one to one:
+//! them from [`crate::bridge::unblock`]. The EIS server ([`crate::eis`]) drives the same
+//! devices by translating libei events one to one:
 //!
 //! | libei / portal event            | call                                              |
 //! |---------------------------------|---------------------------------------------------|
@@ -21,13 +21,17 @@
 //! | relative pointer motion         | [`Injector::pointer_motion`]                      |
 //! | absolute pointer motion         | [`Injector::pointer_motion_absolute`]             |
 //! | button (evdev code)             | [`Injector::button`]                              |
-//! | smooth scroll, with `stop`      | [`Injector::scroll`]                              |
+//! | smooth scroll, with `stop`      | [`Injector::scroll`], [`Injector::scroll_stop`]   |
 //! | wheel clicks (`v120` / 120)     | [`Injector::scroll_discrete`]                     |
 //!
 //! Absolute motion names the output by connector (`eDP-1`) and gives the position and the
 //! size of the space it is in; the injector scales that onto the output, so the caller never
 //! needs the compositor's coordinates. A connector the compositor has no `wl_output` named
 //! for falls back to the whole desktop.
+//!
+//! The compositor's keymap is also available as a file descriptor ([`Keymap`]), for handing
+//! to a client that has to interpret key codes the same way; [`Injector::watch_keymap`]
+//! reports layout changes.
 //!
 //! # Keys and modifiers
 //!
@@ -43,8 +47,11 @@ use std::{
     collections::HashMap,
     fmt,
     fs::File,
-    os::{fd::OwnedFd, unix::fs::FileExt},
-    sync::mpsc,
+    os::{
+        fd::{AsFd, BorrowedFd, OwnedFd},
+        unix::fs::FileExt,
+    },
+    sync::{Arc, Mutex, mpsc},
     thread::JoinHandle,
     time::Instant,
 };
@@ -114,6 +121,47 @@ impl Axis {
     }
 }
 
+/// The compositor's keymap, as `wl_keyboard.keymap` delivers it: XKB text in a file.
+pub struct Keymap {
+    fd: OwnedFd,
+    size: u32,
+}
+
+impl Keymap {
+    /// A keymap of `size` bytes (the text and its NUL) behind `fd`.
+    pub fn new(fd: OwnedFd, size: u32) -> Self {
+        Self { fd, size }
+    }
+
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        self.fd.as_fd()
+    }
+
+    pub fn size(&self) -> u32 {
+        self.size
+    }
+}
+
+/// Told about each new keymap; returns `false` once it is no longer interested.
+pub type KeymapWatcher = Box<dyn FnMut(&Arc<Keymap>) -> bool + Send>;
+
+/// The keymap in use, shared between the injector thread, which learns of changes, and the
+/// callers that watch them.
+#[derive(Default)]
+struct Keymaps {
+    current: Option<Arc<Keymap>>,
+    watchers: Vec<KeymapWatcher>,
+}
+
+impl Keymaps {
+    fn publish(&mut self, keymap: Arc<Keymap>) {
+        self.watchers.retain_mut(|watcher| watcher(&keymap));
+        self.current = Some(keymap);
+    }
+}
+
+type SharedKeymaps = Arc<Mutex<Keymaps>>;
+
 /// How far one wheel click scrolls, in the surface-local units of `wl_pointer.axis`; what
 /// libinput and wlroots use for a notch.
 const PIXELS_PER_CLICK: f64 = 15.0;
@@ -152,6 +200,10 @@ enum Command {
         dy: f64,
         finish: bool,
     },
+    ScrollStop {
+        horizontal: bool,
+        vertical: bool,
+    },
     ScrollDiscrete {
         axis: Axis,
         steps: i32,
@@ -162,6 +214,7 @@ enum Command {
 /// releases what is held, destroys the devices and ends the thread.
 pub struct Injector {
     commands: Option<Sender<Command>>,
+    keymaps: SharedKeymaps,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -171,13 +224,16 @@ impl Injector {
     pub fn connect(devices: Devices) -> Result<Self, Error> {
         let (commands, channel) = channel::channel();
         let (ready_tx, ready_rx) = mpsc::channel();
+        let keymaps = SharedKeymaps::default();
+        let shared = keymaps.clone();
         let thread = std::thread::Builder::new()
             .name("virtual-input".into())
-            .spawn(move || run(devices, channel, ready_tx))
+            .spawn(move || run(devices, channel, shared, ready_tx))
             .map_err(|e| error("cannot start the input thread", e))?;
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self {
                 commands: Some(commands),
+                keymaps,
                 thread: Some(thread),
             }),
             Ok(Err(e)) => Err(e),
@@ -239,9 +295,31 @@ impl Injector {
         self.send(Command::Scroll { dx, dy, finish });
     }
 
+    /// Ends scrolling along the chosen axes without moving, so the compositor can start
+    /// kinetic scrolling or stop it.
+    pub fn scroll_stop(&self, horizontal: bool, vertical: bool) {
+        self.send(Command::ScrollStop {
+            horizontal,
+            vertical,
+        });
+    }
+
     /// Wheel clicks along `axis`, positive towards the bottom and the right.
     pub fn scroll_discrete(&self, axis: Axis, steps: i32) {
         self.send(Command::ScrollDiscrete { axis, steps });
+    }
+
+    /// Has `watcher` called with every keymap the compositor sends from now on, on the input
+    /// thread (so it must not block), until it returns `false`. The keymap in use now, if
+    /// the injector has a keyboard, is returned instead of being passed to it, so the two
+    /// cannot miss or repeat one.
+    pub fn watch_keymap(
+        &self,
+        watcher: impl FnMut(&Arc<Keymap>) -> bool + Send + 'static,
+    ) -> Option<Arc<Keymap>> {
+        let mut keymaps = self.keymaps.lock().unwrap_or_else(|e| e.into_inner());
+        keymaps.watchers.push(Box::new(watcher));
+        keymaps.current.clone()
     }
 }
 
@@ -556,6 +634,7 @@ struct PointerDevice {
 /// Everything the injector thread works on.
 struct Wl {
     started: Instant,
+    keymaps: SharedKeymaps,
     queue: QueueHandle<Wl>,
     seat: Option<WlSeat>,
     seat_has_keyboard: bool,
@@ -567,9 +646,10 @@ struct Wl {
 }
 
 impl Wl {
-    fn new(queue: QueueHandle<Wl>) -> Self {
+    fn new(queue: QueueHandle<Wl>, keymaps: SharedKeymaps) -> Self {
         Self {
             started: Instant::now(),
+            keymaps,
             queue,
             seat: None,
             seat_has_keyboard: false,
@@ -613,12 +693,15 @@ impl Wl {
             send(&device.virtual_keyboard, self.started, out);
         }
         // XKB_V1 text, the only format `wl_keyboard` has.
-        device.virtual_keyboard.keymap(
-            wl_keyboard::KeymapFormat::XkbV1 as u32,
-            std::os::fd::AsFd::as_fd(&fd),
-            size,
-        );
+        device
+            .virtual_keyboard
+            .keymap(wl_keyboard::KeymapFormat::XkbV1 as u32, fd.as_fd(), size);
         device.keys = Some(Keyboard::new(keymap));
+        let keymap = Arc::new(Keymap::new(fd, size));
+        self.keymaps
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .publish(keymap);
     }
 
     fn apply(&mut self, command: Command) {
@@ -674,6 +757,23 @@ impl Wl {
                     }
                     if finish {
                         p.axis_stop(time, wl_pointer::Axis::HorizontalScroll);
+                        p.axis_stop(time, wl_pointer::Axis::VerticalScroll);
+                    }
+                    p.frame();
+                }
+            }
+            Command::ScrollStop {
+                horizontal,
+                vertical,
+            } => {
+                let time = self.now();
+                if let Some(pointer) = &self.pointer {
+                    let p = &pointer.desktop;
+                    p.axis_source(wl_pointer::AxisSource::Finger);
+                    if horizontal {
+                        p.axis_stop(time, wl_pointer::Axis::HorizontalScroll);
+                    }
+                    if vertical {
                         p.axis_stop(time, wl_pointer::Axis::VerticalScroll);
                     }
                     p.frame();
@@ -815,7 +915,12 @@ fn read_keymap(context: &xkb::Context, fd: &OwnedFd, size: u32) -> Result<xkb::K
         .ok_or_else(|| Error("the keymap does not compile".into()))
 }
 
-fn run(devices: Devices, commands: Channel<Command>, ready: mpsc::Sender<Result<(), Error>>) {
+fn run(
+    devices: Devices,
+    commands: Channel<Command>,
+    keymaps: SharedKeymaps,
+    ready: mpsc::Sender<Result<(), Error>>,
+) {
     let mut event_loop = match EventLoop::<Wl>::try_new() {
         Ok(event_loop) => event_loop,
         Err(e) => {
@@ -823,7 +928,7 @@ fn run(devices: Devices, commands: Channel<Command>, ready: mpsc::Sender<Result<
             return;
         }
     };
-    let (mut wl, queue, connection) = match connect(devices) {
+    let (mut wl, queue, connection) = match connect(devices, keymaps) {
         Ok(connected) => connected,
         Err(e) => {
             let _ = ready.send(Err(e));
@@ -864,12 +969,15 @@ fn run(devices: Devices, commands: Channel<Command>, ready: mpsc::Sender<Result<
 }
 
 /// Connects, binds what `devices` needs and waits until it works.
-fn connect(devices: Devices) -> Result<(Wl, EventQueue<Wl>, Connection), Error> {
+fn connect(
+    devices: Devices,
+    keymaps: SharedKeymaps,
+) -> Result<(Wl, EventQueue<Wl>, Connection), Error> {
     let connection = Connection::connect_to_env().map_err(|e| error("cannot connect", e))?;
     let (globals, mut queue) =
         registry_queue_init::<Wl>(&connection).map_err(|e| error("cannot list the globals", e))?;
     let qh = queue.handle();
-    let mut wl = Wl::new(qh.clone());
+    let mut wl = Wl::new(qh.clone(), keymaps);
     let roundtrip = |queue: &mut EventQueue<Wl>, wl: &mut Wl| {
         queue
             .roundtrip(wl)
