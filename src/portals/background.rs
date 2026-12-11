@@ -6,6 +6,12 @@
 //! it carries every window's app id and focus, and pushes each change. A monitor thread
 //! keeps the current states and emits `RunningApplicationsChanged` when they differ.
 //!
+//! The frontend looks each running Flatpak instance up by its Flatpak id, but a window's
+//! Wayland app id is whatever the client sets (Helium, a Flatpak `net.imput.helium`, says
+//! `helium`). A window from a sandboxed client is therefore reported under the Flatpak id
+//! read from its process, like GNOME Shell does; otherwise its app would look windowless
+//! and get the background prompt while on screen.
+//!
 //! The prompt is a dialog rather than a notification: a notification can be dismissed or
 //! missed, and the frontend only prompts once per app, so the answer must be explicit.
 
@@ -240,46 +246,110 @@ fn autostart_contents(
 
 // App states from niri
 
-/// Window id → (app id, focused), as niri reports them.
-type Windows = HashMap<u64, (String, bool)>;
+/// One window, as niri reports it.
+struct NiriWindow {
+    /// The Wayland app id.
+    app_id: String,
+    /// The Flatpak id of the client, read once when the window first shows up.
+    flatpak_id: Option<String>,
+    focused: bool,
+}
+
+impl NiriWindow {
+    /// The id the frontend matches against its Flatpak instances.
+    fn app(&self) -> &str {
+        self.flatpak_id.as_deref().unwrap_or(&self.app_id)
+    }
+}
+
+/// Window id → window. Ids are unique for the life of a niri session.
+type Windows = HashMap<u64, NiriWindow>;
 
 fn app_states(windows: &Windows) -> HashMap<String, u32> {
     let mut states = HashMap::new();
-    for (app, focused) in windows.values().filter(|(app, _)| !app.is_empty()) {
-        let state = states.entry(app.clone()).or_insert(RUNNING);
-        if *focused {
+    for window in windows.values().filter(|w| !w.app().is_empty()) {
+        let state = states.entry(window.app().to_owned()).or_insert(RUNNING);
+        if window.focused {
             *state = ACTIVE;
         }
     }
     states
 }
 
-fn window_entry(window: &Value) -> Option<(u64, (String, bool))> {
+/// The Flatpak id of process `pid`, from the `.flatpak-info` Flatpak puts at the root of
+/// every sandbox: the file the frontend identifies sandboxed callers by.
+fn flatpak_id(pid: i64) -> Option<String> {
+    let info = std::fs::read_to_string(format!("/proc/{pid}/root/.flatpak-info")).ok()?;
+    flatpak_info_name(&info)
+}
+
+/// `name` from the `[Application]` group of a `.flatpak-info` key file.
+fn flatpak_info_name(info: &str) -> Option<String> {
+    let mut in_application = false;
+    for line in info.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_application = line == "[Application]";
+        } else if in_application
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "name"
+        {
+            return Some(value.trim().to_owned()).filter(|name| !name.is_empty());
+        }
+    }
+    None
+}
+
+/// Parses one niri window. A window already in `known` keeps its Flatpak id: a window's
+/// client, and so its process, never changes.
+fn window_entry(
+    window: &Value,
+    known: &Windows,
+    flatpak_id: &impl Fn(i64) -> Option<String>,
+) -> Option<(u64, NiriWindow)> {
     let id = window.get("id")?.as_u64()?;
-    let app = window
+    let app_id = window
         .get("app_id")
         .and_then(Value::as_str)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .to_owned();
     let focused = window
         .get("is_focused")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    Some((id, (app.to_owned(), focused)))
+    let flatpak_id = match known.get(&id) {
+        Some(window) => window.flatpak_id.clone(),
+        None => window
+            .get("pid")
+            .and_then(Value::as_i64)
+            .and_then(flatpak_id),
+    };
+    Some((
+        id,
+        NiriWindow {
+            app_id,
+            flatpak_id,
+            focused,
+        },
+    ))
 }
 
 /// Applies one niri event to the window table.
-fn apply_event(windows: &mut Windows, event: &Value) {
+fn apply_event(windows: &mut Windows, event: &Value, flatpak_id: &impl Fn(i64) -> Option<String>) {
     if let Some(all) = event
         .pointer("/WindowsChanged/windows")
         .and_then(Value::as_array)
     {
-        *windows = all.iter().filter_map(window_entry).collect();
+        let all = all
+            .iter()
+            .filter_map(|w| window_entry(w, windows, flatpak_id))
+            .collect();
+        *windows = all;
     } else if let Some((id, entry)) = event
         .pointer("/WindowOpenedOrChanged/window")
-        .and_then(window_entry)
+        .and_then(|w| window_entry(w, windows, flatpak_id))
     {
-        if entry.1 {
-            windows.values_mut().for_each(|w| w.1 = false);
+        if entry.focused {
+            windows.values_mut().for_each(|w| w.focused = false);
         }
         windows.insert(id, entry);
     } else if let Some(id) = event.pointer("/WindowClosed/id").and_then(Value::as_u64) {
@@ -287,7 +357,7 @@ fn apply_event(windows: &mut Windows, event: &Value) {
     } else if let Some(change) = event.get("WindowFocusChanged") {
         let focus = change.get("id").and_then(Value::as_u64);
         for (id, window) in windows.iter_mut() {
-            window.1 = Some(*id) == focus;
+            window.focused = Some(*id) == focus;
         }
     }
 }
@@ -351,7 +421,7 @@ fn follow(
         let Ok(event) = serde_json::from_str::<Value>(&line?) else {
             continue;
         };
-        apply_event(&mut windows, &event);
+        apply_event(&mut windows, &event, &flatpak_id);
         publish(states, app_states(&windows), emitter);
     }
     Ok(())
@@ -473,10 +543,14 @@ mod tests {
         assert!(!autostart_contents("a.b", "A", &[], false).contains("Exec="));
     }
 
+    fn ev(s: &str) -> Value {
+        serde_json::from_str(s).expect("json")
+    }
+
     #[test]
     fn focused_window_makes_its_app_active() {
         let mut windows = Windows::new();
-        let ev = |s: &str| serde_json::from_str::<Value>(s).expect("json");
+        let unsandboxed = |_| None;
         apply_event(
             &mut windows,
             &ev(r#"{"WindowsChanged":{"windows":[
@@ -484,18 +558,67 @@ mod tests {
                 {"id":2,"app_id":"a","is_focused":false},
                 {"id":3,"app_id":"b","is_focused":true},
                 {"id":4,"app_id":null,"is_focused":false}]}}"#),
+            &unsandboxed,
         );
         let states = app_states(&windows);
         assert_eq!(
             (states["a"], states["b"], states.len()),
             (RUNNING, ACTIVE, 2)
         );
-        apply_event(&mut windows, &ev(r#"{"WindowFocusChanged":{"id":2}}"#));
+        apply_event(
+            &mut windows,
+            &ev(r#"{"WindowFocusChanged":{"id":2}}"#),
+            &unsandboxed,
+        );
         let states = app_states(&windows);
         assert_eq!((states["a"], states["b"]), (ACTIVE, RUNNING));
-        apply_event(&mut windows, &ev(r#"{"WindowClosed":{"id":3}}"#));
-        apply_event(&mut windows, &ev(r#"{"WindowFocusChanged":{"id":null}}"#));
+        apply_event(
+            &mut windows,
+            &ev(r#"{"WindowClosed":{"id":3}}"#),
+            &unsandboxed,
+        );
+        apply_event(
+            &mut windows,
+            &ev(r#"{"WindowFocusChanged":{"id":null}}"#),
+            &unsandboxed,
+        );
         assert_eq!(app_states(&windows).get("b"), None);
         assert_eq!(app_states(&windows)["a"], RUNNING);
+    }
+
+    #[test]
+    fn sandboxed_window_counts_under_its_flatpak_id() {
+        let mut windows = Windows::new();
+        let flatpak_id = |pid| (pid == 10).then(|| "net.imput.helium".to_owned());
+        apply_event(
+            &mut windows,
+            &ev(r#"{"WindowsChanged":{"windows":[
+                {"id":1,"app_id":"helium","pid":10,"is_focused":false},
+                {"id":2,"app_id":"foot","pid":20,"is_focused":true}]}}"#),
+            &flatpak_id,
+        );
+        let states = app_states(&windows);
+        assert_eq!(
+            (states["net.imput.helium"], states["foot"], states.len()),
+            (RUNNING, ACTIVE, 2)
+        );
+        apply_event(
+            &mut windows,
+            &ev(r#"{"WindowOpenedOrChanged":{"window":
+                {"id":1,"app_id":"helium","pid":10,"is_focused":true}}}"#),
+            &flatpak_id,
+        );
+        assert_eq!(app_states(&windows)["net.imput.helium"], ACTIVE);
+    }
+
+    #[test]
+    fn flatpak_info_name_reads_the_application_group() {
+        let info =
+            "[Instance]\nname=wrong\n\n[Application]\nruntime=runtime/x\nname = net.imput.helium\n";
+        assert_eq!(flatpak_info_name(info).as_deref(), Some("net.imput.helium"));
+        assert_eq!(
+            flatpak_info_name("[Runtime]\nname=org.freedesktop.Platform\n"),
+            None
+        );
     }
 }
