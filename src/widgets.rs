@@ -7,7 +7,7 @@
 use std::{borrow::Cow, path::PathBuf};
 
 use gpui::{
-    AnyElement, AssetRegistry, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
+    AnyElement, AssetSource, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
     ObjectFit, ParentElement, Rems, Rgba, SharedString, Stateful, Styled, StyledImage, div, img,
     prelude::FluentBuilder, px, rems, svg,
 };
@@ -15,13 +15,30 @@ use gpui::{
 use crate::theme::Theme;
 
 /// The SVGs in `assets/icons`, served to `svg()` as `icons/NAME.svg`.
-pub fn assets() -> AssetRegistry {
-    const ICONS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
-    AssetRegistry::from_iter(
-        ICONS
+pub struct Icons(&'static [(&'static str, &'static [u8])]);
+
+impl AssetSource for Icons {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        Ok(self
+            .0
             .iter()
-            .map(|(path, bytes)| (*path, Cow::Borrowed(*bytes))),
-    )
+            .find(|(name, _)| *name == path)
+            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+    }
+
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(self
+            .0
+            .iter()
+            .filter(|(name, _)| name.starts_with(path))
+            .map(|(name, _)| SharedString::from(*name))
+            .collect())
+    }
+}
+
+pub fn assets() -> Icons {
+    static ICONS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
+    Icons(ICONS)
 }
 
 /// Height shared by every single-line control so rows align, at 100 % text size
@@ -205,7 +222,12 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool, t: &Theme) -> Stateful<
 
 /// White, the knob of a switch that is off.
 fn white() -> Rgba {
-    Rgba::new(1.0, 1.0, 1.0, 1.0)
+    Rgba {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 1.0,
+    }
 }
 
 /// An image file (PNG, SVG, …) as an app icon, else a rounded tile with the name's initial.

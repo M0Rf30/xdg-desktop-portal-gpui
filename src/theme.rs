@@ -24,7 +24,7 @@
 //! | `error`, `warning`, `success` | the same names |
 
 use futures::StreamExt;
-use gpui::{App, ColorExt, Global, Rgba, SharedString, WindowAppearance, rgb};
+use gpui::{App, Global, Rgba, SharedString, WindowAppearance, rgb};
 use zbus::{Connection, OwnedVariant, Proxy};
 
 use crate::bridge::Ui;
@@ -32,13 +32,23 @@ use crate::bridge::Ui;
 /// Oklab colour maths and the contrast guards, ported from skwir's `crates/ui/src/color.rs`
 /// (Apache-2.0), which works on `Hsla`; here on the sRGB `Rgba` the rest of this crate uses.
 mod color {
-    use gpui::{ColorExt, Rgba};
+    use gpui::Rgba;
 
-    pub const WHITE: Rgba = Rgba::new(1.0, 1.0, 1.0, 1.0);
-    pub const BLACK: Rgba = Rgba::new(0.0, 0.0, 0.0, 1.0);
+    pub const WHITE: Rgba = Rgba {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 1.0,
+    };
+    pub const BLACK: Rgba = Rgba {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 1.0,
+    };
 
     fn rgba(r: f32, g: f32, b: f32, a: f32) -> Rgba {
-        Rgba::new(r, g, b, a)
+        Rgba { r, g, b, a }
     }
 
     /// An sRGB channel (0 to 1) in linear light.
@@ -61,7 +71,7 @@ mod color {
 
     /// A colour's relative luminance, its opacity left aside.
     pub fn luminance(c: Rgba) -> f32 {
-        0.2126 * linear(c.red) + 0.7152 * linear(c.green) + 0.0722 * linear(c.blue)
+        0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
     }
 
     /// The contrast of two relative luminances, from 1 to 21.
@@ -80,9 +90,9 @@ mod color {
     /// reads.
     fn lightness_contrast(text: Rgba, ground: Rgba) -> f32 {
         let y = |c: Rgba| {
-            let y = 0.212_672_9 * c.red.clamp(0., 1.).powf(2.4)
-                + 0.715_152_2 * c.green.clamp(0., 1.).powf(2.4)
-                + 0.072_175 * c.blue.clamp(0., 1.).powf(2.4);
+            let y = 0.212_672_9 * c.r.clamp(0., 1.).powf(2.4)
+                + 0.715_152_2 * c.g.clamp(0., 1.).powf(2.4)
+                + 0.072_175 * c.b.clamp(0., 1.).powf(2.4);
             if y < 0.022 {
                 y + (0.022 - y).powf(1.414)
             } else {
@@ -132,7 +142,7 @@ mod color {
 
     impl Oklab {
         pub fn of(c: Rgba) -> Self {
-            let [r, g, b] = [c.red, c.green, c.blue].map(linear);
+            let [r, g, b] = [c.r, c.g, c.b].map(linear);
             let l = 0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_99 * b;
             let m = 0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b;
             let s = 0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b;
@@ -232,8 +242,8 @@ mod color {
         let ys = || grounds.iter().map(|g| luminance(*g));
         let under = ys().map(|y| (y + 0.05) / aim - 0.05).fold(1., f32::min);
         let over = ys().map(|y| (y + 0.05) * aim - 0.05).fold(0., f32::max);
-        let darker = (under >= 0.).then(|| at_luminance(lab, fg.alpha, under, false));
-        let lighter = (over <= 1.).then(|| at_luminance(lab, fg.alpha, over, true));
+        let darker = (under >= 0.).then(|| at_luminance(lab, fg.a, under, false));
+        let lighter = (over <= 1.).then(|| at_luminance(lab, fg.a, over, true));
         let nearest = [darker, lighter]
             .into_iter()
             .flatten()
@@ -247,7 +257,7 @@ mod color {
                 let y = luminance(c);
                 ys().map(|g| contrast(y, g)).fold(21., f32::min)
             };
-            let (black, white) = (BLACK.opacity(fg.alpha), WHITE.opacity(fg.alpha));
+            let (black, white) = (BLACK.opacity(fg.a), WHITE.opacity(fg.a));
             if worst(black) >= worst(white) {
                 black
             } else {
@@ -273,15 +283,15 @@ mod color {
         let lab = Oklab::of(fg);
         let moved = if lighter {
             let over = (under + 0.05) * aim - 0.05;
-            (over <= 1.).then(|| at_luminance(lab, fg.alpha, over, true))
+            (over <= 1.).then(|| at_luminance(lab, fg.a, over, true))
         } else {
             let below = (under + 0.05) / aim - 0.05;
-            (below >= 0.).then(|| at_luminance(lab, fg.alpha, below, false))
+            (below >= 0.).then(|| at_luminance(lab, fg.a, below, false))
         };
         if let Some(fg) = moved.filter(|fg| reads(*fg, &[ground], ratio)) {
             return (fg, ground);
         }
-        let end = if lighter { WHITE } else { BLACK }.opacity(fg.alpha);
+        let end = if lighter { WHITE } else { BLACK }.opacity(fg.a);
         (end, readable(ground, &[end], ratio))
     }
 
@@ -290,7 +300,7 @@ mod color {
     /// holds.
     pub fn nearest(from: Rgba, to: Rgba, holds: impl Fn(Rgba) -> bool) -> Rgba {
         let (a, b) = (Oklab::of(from), Oklab::of(to));
-        let at = |share: f32| a.mix(b, share).to_rgba(from.alpha);
+        let at = |share: f32| a.mix(b, share).to_rgba(from.a);
         let (mut near, mut far) = (0f32, 1f32);
         for _ in 0..32 {
             let share = f32::midpoint(near, far);
@@ -308,12 +318,8 @@ mod color {
     /// Laid over another ground it makes the same change there, so a hover reads on the panel
     /// as on the lists in it.
     pub fn overlay(ground: Rgba, seen: Rgba) -> Rgba {
-        let from = [ground.red, ground.green, ground.blue];
-        let way = [
-            seen.red - from[0],
-            seen.green - from[1],
-            seen.blue - from[2],
-        ];
+        let from = [ground.r, ground.g, ground.b];
+        let way = [seen.r - from[0], seen.g - from[1], seen.b - from[2]];
         // How many times the way fits before a channel leaves 0 to 1.
         let reach = from
             .iter()
@@ -574,8 +580,8 @@ impl Theme {
             surface,
             code_bg,
             zebra,
-            bg.blend(&hover),
-            surface.blend(&hover),
+            bg.blend(hover),
+            surface.blend(hover),
         ];
         let text = guarded("text", base.text, &grounds, text_ratio);
         let muted = guarded("text_muted", step(steps.text_muted), &grounds, text_ratio);
@@ -583,7 +589,7 @@ impl Theme {
         let accent_text = guarded(
             "accent_text",
             accent,
-            &[grounds.as_slice(), &[bg.blend(&term), surface.blend(&term)]].concat(),
+            &[grounds.as_slice(), &[bg.blend(term), surface.blend(term)]].concat(),
             text_ratio,
         );
         let outcome = |name, c| guarded(name, c, &[bg, surface], text_ratio);
@@ -717,7 +723,12 @@ fn accent(value: &OwnedVariant) -> Option<Rgba> {
     [r, g, b]
         .iter()
         .all(|c| (0.0..=1.0).contains(c))
-        .then(|| Rgba::new(r as f32, g as f32, b as f32, 1.0))
+        .then_some(Rgba {
+            r: r as f32,
+            g: g as f32,
+            b: b as f32,
+            a: 1.0,
+        })
 }
 
 fn text_of(value: &OwnedVariant) -> Option<String> {

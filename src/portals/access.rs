@@ -277,7 +277,12 @@ impl AccessDialog {
             .track_focus(handle)
             .rounded_lg()
             .border_2()
-            .border_color(Rgba::new(0.0, 0.0, 0.0, 0.0))
+            .border_color(Rgba {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0,
+            })
             .focus_visible(move |s| s.border_color(ring))
     }
 

@@ -29,19 +29,6 @@ impl Ui {
         // The receiver lives as long as the GPUI app, which is the whole process.
         let _ = self.0.unbounded_send(Box::new(job));
     }
-
-    /// Runs `job` on the main thread and returns what it returned.
-    pub async fn call<R: Send + 'static>(
-        &self,
-        job: impl FnOnce(&mut App) -> R + Send + 'static,
-    ) -> R {
-        let (tx, rx) = oneshot::channel();
-        self.run(move |cx| {
-            let _ = tx.send(job(cx));
-        });
-        rx.await
-            .expect("the main thread runs every job for the life of the process")
-    }
 }
 
 /// Runs blocking work (files, processes) on a thread of its own, off the bus executor.

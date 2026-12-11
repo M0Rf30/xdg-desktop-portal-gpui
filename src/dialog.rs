@@ -131,38 +131,40 @@ where
         ui: ui.clone(),
         state: state.clone(),
     };
-    let opened = ui
-        .call(move |cx| {
-            // Lengths are written at a 16 px rem; the window's rem follows the desktop's text
-            // size (skwir's `Sizes::rem`), so the window grows or shrinks with it.
-            let rem = Theme::get(cx).rem();
-            let scale = rem / 16.0;
-            let (width, height) = (options.width * scale, options.height * scale);
-            let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
-            let window_options = WindowOptions {
-                titlebar: Some(TitlebarOptions {
-                    title: Some(options.title),
-                    ..Default::default()
-                }),
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(
-                    px(width.min(360.0 * scale)),
-                    px(height.min(200.0 * scale)),
-                )),
-                kind: WindowKind::Normal,
-                is_resizable: options.resizable,
-                is_minimizable: false,
-                focus: true,
-                show: true,
-                app_id: Some(APP_ID.into()),
+    let (opened_tx, opened_rx) = oneshot::channel();
+    ui.run(move |cx| {
+        // Lengths are written at a 16 px rem; the window's rem follows the desktop's text
+        // size (skwir's `Sizes::rem`), so the window grows or shrinks with it.
+        let rem = Theme::get(cx).rem();
+        let scale = rem / 16.0;
+        let (width, height) = (options.width * scale, options.height * scale);
+        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+        let window_options = WindowOptions {
+            titlebar: Some(TitlebarOptions {
+                title: Some(options.title),
                 ..Default::default()
-            };
-            let opened = cx.open_window(window_options, move |window, cx| {
-                window.set_rem_size(px(rem));
-                cx.new(|cx| build(Reply(Some(tx)), window, cx))
-            });
-            match opened {
-                Ok(handle) => {
+            }),
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(
+                px(width.min(360.0 * scale)),
+                px(height.min(200.0 * scale)),
+            )),
+            kind: WindowKind::Normal,
+            is_resizable: options.resizable,
+            is_minimizable: false,
+            focus: true,
+            show: true,
+            app_id: Some(APP_ID.into()),
+            ..Default::default()
+        };
+        // The window appears asynchronously.
+        let opening = cx.open_window(window_options, move |window, cx| {
+            window.set_rem_size(px(rem));
+            cx.new(|cx| build(Reply(Some(tx)), window, cx))
+        });
+        cx.spawn(async move |cx| {
+            let opened = match opening.await {
+                Ok(handle) => cx.update(|cx| {
                     let handle = AnyWindowHandle::from(handle);
                     let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
                     if state.cancelled {
@@ -172,14 +174,17 @@ where
                     state.window = Some(handle);
                     cx.activate(true);
                     true
-                }
+                }),
                 Err(e) => {
                     log::error!("cannot open a dialog window: {e}");
                     false
                 }
-            }
+            };
+            let _ = opened_tx.send(opened);
         })
-        .await;
+        .detach();
+    });
+    let opened = opened_rx.await.unwrap_or(false);
     if !opened {
         return None;
     }

@@ -1,7 +1,7 @@
 # xdg-desktop-portal-gpui
 
 An [xdg-desktop-portal](https://flatpak.github.io/xdg-desktop-portal/) backend whose dialogs are
-drawn with [GPUI](https://github.com/gpui-ce/gpui-ce): no GTK, no Qt. Written for niri with the
+drawn with [GPUI](https://github.com/zed-industries/gpui): no GTK, no Qt. Written for niri with the
 Mandara shell, and usable on any Wayland compositor for the parts that don't need one.
 
 ![The app chooser](docs/app-chooser.png)

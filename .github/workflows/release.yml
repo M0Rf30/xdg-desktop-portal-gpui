@@ -15,7 +15,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # Native libraries gpui-ce links (per its SETUP.md), Ubuntu 24.04.
+  # Native libraries gpui links (per its docs/src/platforms/linux.md), Ubuntu 24.04.
   APT_DEPS: >-
     pkg-config
     libxkbcommon-dev

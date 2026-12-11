@@ -1,16 +1,18 @@
 [package]
 name = "xdg-desktop-portal-gpui"
 description = "An xdg-desktop-portal backend with GPUI dialogs"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/M0Rf30/xdg-desktop-portal-gpui"
 publish = false
 
 [dependencies]
-gpui = { package = "gpui-ce", version = "0.3.0" }
-gpui_platform = { package = "gpui_ce_platform", version = "0.3.0" }
-gpui_ce_elements = "0.3.0"
+gpui = "0.3.0"
+# Without a windowing feature gpui_platform runs headless. Not "x11": gpui_platform_linux
+# 0.3.0 pins zed-xim =0.3.0, which crates.io does not offer.
+gpui_platform = { version = "0.3.0", features = ["wayland"] }
+unicode-segmentation = "1"
 zbus = "6.6"
 futures = "0.3.34"
 log = "0.4.35"
@@ -24,7 +26,24 @@ notify = "9.0.0"
 percent-encoding = "2.3.2"
 nix = { version = "0.32.0", features = ["user", "fs"] }
 
+[dev-dependencies]
+gpui = { version = "0.3.0", features = ["test-support"] }
+
+# Optional gpui dependency patches (see https://github.com/zed-industries/gpui#optional-dependency-patches).
+[patch.crates-io]
+# Linux: limits idle callbacks to about 10 ms per event-loop dispatch, so a flood
+# of them can't starve input and display events. Not in any calloop release.
+calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }
+
+# Linux and other EGL users: returns an error instead of panicking when an EGL call
+# fails but eglGetError reports EGL_SUCCESS, which some drivers do. Not upstream.
+khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
+
 [profile.release]
-lto = "thin"
+# Size over speed: the dialogs draw on the GPU, so -Os costs nothing visible.
+# 31 MB with thin LTO and -O3, 19 MB like this.
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
+panic = "abort"
 strip = true
