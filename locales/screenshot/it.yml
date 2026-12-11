@@ -3,9 +3,17 @@ screenshot:
   title: Cattura schermata
   subtitle_app: "%{app} vuole una cattura del tuo schermo"
   subtitle: Un'app vuole una cattura del tuo schermo
+  target: Cosa catturare
   screen: Schermo
-  screen_detail: Viene catturato l'intero schermo
-  entire_screen: Schermo intero
+  screen_detail: L'intero schermo
+  window: Finestra
+  window_detail: Clicca la finestra da catturare
+  area: Area
+  area_detail: Trascina sulla parte da catturare
+  active_window: Finestra attiva
+  active_window_detail: La finestra con il focus
+  area_hint: Trascina per selezionare un'area, Esc per annullare
+  area_size: "%{w} × %{h}"
   pointer: Includi il puntatore
   pointer_detail: Mostra il puntatore del mouse nell'immagine
   delay: Ritardo

@@ -3,9 +3,17 @@ screenshot:
   title: Take a Screenshot
   subtitle_app: "%{app} wants a picture of your screen"
   subtitle: An app wants a picture of your screen
+  target: Capture
   screen: Screen
-  screen_detail: The whole screen is captured
-  entire_screen: Entire screen
+  screen_detail: The whole screen
+  window: Window
+  window_detail: Click the window to take
+  area: Area
+  area_detail: Drag over the part to take
+  active_window: Active window
+  active_window_detail: The window that has focus
+  area_hint: Drag to select an area, Esc to cancel
+  area_size: "%{w} × %{h}"
   pointer: Include pointer
   pointer_detail: Show the mouse pointer in the picture
   delay: Delay

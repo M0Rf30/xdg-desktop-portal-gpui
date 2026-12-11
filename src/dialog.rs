@@ -17,7 +17,9 @@ use futures::channel::oneshot;
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext, Bounds, Context, Div, FocusHandle,
     InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString, Styled,
-    TitlebarOptions, Window, WindowBounds, WindowKind, WindowOptions, actions, div, px, size,
+    TitlebarOptions, Window, WindowBounds, WindowKind, WindowOptions, actions, div,
+    layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
+    px, size,
 };
 
 use crate::{APP_ID, bridge::Ui, theme::Theme};
@@ -60,6 +62,8 @@ pub struct Options {
     pub width: f32,
     pub height: f32,
     pub resizable: bool,
+    /// Cover the whole output instead of opening a titled window.
+    pub overlay: bool,
 }
 
 impl Options {
@@ -69,11 +73,20 @@ impl Options {
             width,
             height,
             resizable: false,
+            overlay: false,
         }
     }
 
     pub fn resizable(mut self) -> Self {
         self.resizable = true;
+        self
+    }
+
+    /// Opens the window as an overlay-layer surface covering the focused output, above
+    /// every other window and the panels, with exclusive keyboard focus. The title and size
+    /// are ignored: the compositor sizes it.
+    pub fn overlay(mut self) -> Self {
+        self.overlay = true;
         self
     }
 }
@@ -138,24 +151,28 @@ where
         let rem = Theme::get(cx).rem();
         let scale = rem / 16.0;
         let (width, height) = (options.width * scale, options.height * scale);
-        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
-        let window_options = WindowOptions {
-            titlebar: Some(TitlebarOptions {
-                title: Some(options.title),
+        let window_options = if options.overlay {
+            overlay_window()
+        } else {
+            let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+            WindowOptions {
+                titlebar: Some(TitlebarOptions {
+                    title: Some(options.title),
+                    ..Default::default()
+                }),
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(
+                    px(width.min(360.0 * scale)),
+                    px(height.min(200.0 * scale)),
+                )),
+                kind: WindowKind::Normal,
+                is_resizable: options.resizable,
+                is_minimizable: false,
+                focus: true,
+                show: true,
+                app_id: Some(APP_ID.into()),
                 ..Default::default()
-            }),
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(
-                px(width.min(360.0 * scale)),
-                px(height.min(200.0 * scale)),
-            )),
-            kind: WindowKind::Normal,
-            is_resizable: options.resizable,
-            is_minimizable: false,
-            focus: true,
-            show: true,
-            app_id: Some(APP_ID.into()),
-            ..Default::default()
+            }
         };
         // The window appears asynchronously.
         let opening = cx.open_window(window_options, move |window, cx| {
@@ -189,6 +206,27 @@ where
         return None;
     }
     rx.await.ok()
+}
+
+/// A layer-shell surface anchored to all four edges with a zero size, which the protocol
+/// reads as "fill the output"; the exclusive zone of -1 puts it over panels too.
+fn overlay_window() -> WindowOptions {
+    WindowOptions {
+        titlebar: None,
+        window_bounds: Some(WindowBounds::Windowed(Bounds::default())),
+        kind: WindowKind::LayerShell(LayerShellOptions {
+            namespace: APP_ID.into(),
+            layer: Layer::Overlay,
+            anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+            exclusive_zone: Some(px(-1.0)),
+            keyboard_interactivity: KeyboardInteractivity::Exclusive,
+            ..Default::default()
+        }),
+        focus: true,
+        show: true,
+        app_id: Some(APP_ID.into()),
+        ..Default::default()
+    }
 }
 
 // Layout shared by every dialog

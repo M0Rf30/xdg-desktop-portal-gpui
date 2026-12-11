@@ -1,25 +1,46 @@
 //! `org.freedesktop.impl.portal.Screenshot`: screenshots and the colour picker.
 //!
-//! niri implements GNOME's private `org.gnome.Shell.Screenshot` API: `Screenshot` saves the
-//! picture in niri's own screenshot folder and says where, and `PickColor` runs niri's own
-//! on-screen picker. This backend only adds the interactive dialog (pointer, delay) in front
-//! of that. The frontend (impl version 2) has already asked for the user's permission before
-//! a non-interactive request reaches us, so those capture straight away.
+//! The targets (interface version 3) are served by two niri facilities:
+//!
+//! * **Screen** goes through niri's GNOME-compatible `org.gnome.Shell.Screenshot`: `Screenshot`
+//!   saves the picture in niri's own screenshot folder and says where, without touching the
+//!   clipboard. It only handles a single output; with several, or without that service, the
+//!   focused output is taken through niri's IPC instead.
+//! * **Window** (the user clicks one) and **active window** use niri's IPC, see [`niri`]:
+//!   its screenshot actions are the only way to get a window's picture, and they copy it to
+//!   the clipboard and raise niri's own notification as well.
+//! * **Area** takes the screen picture and lets the user drag a rectangle over it in an
+//!   overlay of our own, see [`area`], then crops the file.
+//!
+//! `PickColor` runs niri's own on-screen picker through the GNOME service. The interactive
+//! dialog (target, pointer, delay) sits in front of all of it. The frontend (impl version 3)
+//! has already asked for the user's permission before a non-interactive request reaches us,
+//! so those capture straight away.
 
-use std::{collections::HashMap, os::unix::ffi::OsStrExt, path::Path, time::Duration};
+mod area;
+mod niri;
+
+use std::{
+    collections::HashMap,
+    io,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use gpui::{
     Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_encode};
-use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant, proxy};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant, fdo, names::BusName, proxy};
 
+use self::niri::{Niri, Shot};
 use crate::{
     bridge::{Ui, unblock},
     desktop,
     dialog::{self, Cancel, Confirm, Reply},
-    request::{self, Response, Results},
+    request::{self, Results},
     theme::Theme,
     widgets::{self, Kind},
 };
@@ -55,13 +76,104 @@ pub(super) async fn sleep(duration: Duration) {
     unblock(move || std::thread::sleep(duration)).await;
 }
 
+/// Name of niri's GNOME-compatible screenshot service.
+const SHELL_NAME: &str = "org.gnome.Shell.Screenshot";
+
+// Targets
+
+/// What a screenshot shows. The values are the bits of `AvailableTargets` and of the
+/// request's `target` option.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Target {
+    Screen = 1,
+    Window = 2,
+    Area = 4,
+    ActiveWindow = 8,
+}
+
+impl Target {
+    /// In the order the dialog lists them.
+    const ALL: [Target; 4] = [
+        Target::Screen,
+        Target::Window,
+        Target::Area,
+        Target::ActiveWindow,
+    ];
+
+    fn bit(self) -> u32 {
+        self as u32
+    }
+
+    /// The target a single bit stands for; `None` for zero, several bits or unknown ones.
+    fn from_bit(bit: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.bit() == bit)
+    }
+}
+
+/// The `AvailableTargets` bitmask. Pictures of the screen need either niri's GNOME service
+/// or its IPC; windows and areas need the IPC (window ids, window pictures).
+fn available_targets(shell: bool, niri: bool) -> u32 {
+    let mut targets = 0;
+    if shell || niri {
+        targets |= Target::Screen.bit();
+    }
+    if niri {
+        targets |= Target::Window.bit() | Target::Area.bit() | Target::ActiveWindow.bit();
+    }
+    targets
+}
+
+/// The target of a request. Without a `target` option the previous behaviour is kept: the
+/// screen. With one it must be a single advertised target; `Err` holds the rejected value.
+fn negotiate(requested: Option<u32>, available: u32) -> Result<Target, u32> {
+    let Some(bit) = requested else {
+        return Ok(Target::Screen);
+    };
+    Target::from_bit(bit)
+        .filter(|t| available & t.bit() != 0)
+        .ok_or(bit)
+}
+
+/// The target the dialog starts on: the hint, else the first one on offer.
+fn initial_target(hint: Option<Target>, available: u32) -> Target {
+    hint.filter(|t| available & t.bit() != 0)
+        .or_else(|| Target::ALL.into_iter().find(|t| available & t.bit() != 0))
+        .unwrap_or(Target::Screen)
+}
+
 pub struct Portal {
     ui: Ui,
+    niri: Option<Niri>,
 }
 
 impl Portal {
     pub fn new(ui: Ui) -> Self {
-        Self { ui }
+        Self {
+            ui,
+            niri: Niri::from_env(),
+        }
+    }
+
+    /// The targets that work right now: probed on every call, since niri or its GNOME
+    /// service may come and go.
+    async fn available(&self, connection: &Connection) -> u32 {
+        let shell = shell_present(connection).await;
+        let niri = match self.niri.clone() {
+            Some(niri) => unblock(move || niri.reachable()).await,
+            None => false,
+        };
+        available_targets(shell, niri)
+    }
+}
+
+/// Whether anything serves [`SHELL_NAME`].
+async fn shell_present(connection: &Connection) -> bool {
+    let Ok(name) = BusName::try_from(SHELL_NAME) else {
+        return false;
+    };
+    match fdo::DBusProxy::new(connection).await {
+        Ok(bus) => bus.name_has_owner(name).await.unwrap_or(false),
+        Err(_) => false,
     }
 }
 
@@ -69,6 +181,12 @@ fn flag(options: &HashMap<String, OwnedVariant>, key: &str) -> Option<bool> {
     options
         .get(key)
         .and_then(|v| bool::try_from(v.try_clone().ok()?).ok())
+}
+
+fn number(options: &HashMap<String, OwnedVariant>, key: &str) -> Option<u32> {
+    options
+        .get(key)
+        .and_then(|v| u32::try_from(v.try_clone().ok()?).ok())
 }
 
 /// `file://` URI of `path`: everything but unreserved characters and `/` is escaped.
@@ -85,34 +203,141 @@ fn file_uri(path: &Path) -> String {
     )
 }
 
-/// Takes the picture and answers the request with its `file://` URI.
-async fn capture(connection: &Connection, pointer: bool) -> Response {
-    let shell = match ShellProxy::new(connection).await {
-        Ok(shell) => shell,
-        Err(e) => {
-            log::warn!("cannot reach the screenshot service: {e}");
-            return request::failed();
+/// The answer for a picture in `path`.
+fn done(path: &Path) -> (u32, Results) {
+    let mut results = Results::new();
+    results.insert(
+        "uri".into(),
+        Variant::from(file_uri(path)).try_into().expect("a string"),
+    );
+    (request::SUCCESS, results)
+}
+
+// Taking the picture
+
+/// What the user asked for.
+struct Capture {
+    target: Target,
+    pointer: bool,
+    /// Seconds to wait before the picture.
+    delay: u32,
+}
+
+/// What a request has to work with.
+struct Env {
+    connection: Connection,
+    ui: Ui,
+    niri: Option<Niri>,
+}
+
+impl Env {
+    fn niri(&self) -> io::Result<Niri> {
+        self.niri
+            .clone()
+            .ok_or_else(|| io::Error::other("niri's IPC is not available"))
+    }
+}
+
+/// Removes a picture that did not become the answer: the user backed out, the request was
+/// closed, or cropping failed.
+struct Discard(Option<PathBuf>);
+
+impl Discard {
+    fn keep(mut self) -> PathBuf {
+        self.0.take().expect("kept once")
+    }
+}
+
+impl Drop for Discard {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
         }
+    }
+}
+
+/// Waits `duration`, if there is any.
+async fn pause(duration: Duration) {
+    if !duration.is_zero() {
+        sleep(duration).await;
+    }
+}
+
+/// Takes the picture `capture` describes; `None` when the user backed out of picking a window
+/// or an area. `settle` is the time the closed dialog needs to leave the screen.
+async fn take(env: &Env, capture: Capture, settle: Duration) -> io::Result<Option<PathBuf>> {
+    let delay = Duration::from_secs(capture.delay.into());
+    let pointer = capture.pointer;
+    match capture.target {
+        Target::Screen => {
+            pause(settle + delay).await;
+            screen(env, pointer).await.map(Some)
+        }
+        Target::ActiveWindow => {
+            pause(settle + delay).await;
+            let niri = env.niri()?;
+            let focused = {
+                let niri = niri.clone();
+                unblock(move || niri.focused_window()).await?
+            };
+            let id = focused.ok_or_else(|| io::Error::other("no window has focus"))?;
+            window(niri, id, pointer).await.map(Some)
+        }
+        Target::Window => {
+            let niri = env.niri()?;
+            let picked = {
+                let niri = niri.clone();
+                unblock(move || niri.pick_window()).await?
+            };
+            let Some(id) = picked else {
+                return Ok(None);
+            };
+            pause(delay).await;
+            window(niri, id, pointer).await.map(Some)
+        }
+        Target::Area => {
+            pause(settle + delay).await;
+            let picture = Discard(Some(screen(env, pointer).await?));
+            let path = picture.0.clone().expect("just set");
+            let Some(region) = area::select(&env.ui, path.clone()).await else {
+                return Ok(None);
+            };
+            unblock(move || area::crop(&path, region)).await?;
+            Ok(Some(picture.keep()))
+        }
+    }
+}
+
+async fn window(niri: Niri, id: u64, pointer: bool) -> io::Result<PathBuf> {
+    unblock(move || niri.screenshot(Shot::Window { id, pointer })).await
+}
+
+/// A picture of the screen: through niri's GNOME service, which leaves the clipboard alone,
+/// or, where that fails (it handles one output only), of the focused output through niri's
+/// IPC.
+async fn screen(env: &Env, pointer: bool) -> io::Result<PathBuf> {
+    let error = match shell_screenshot(&env.connection, pointer).await {
+        Ok(path) => return Ok(path),
+        Err(e) => e,
     };
-    match shell.screenshot(pointer, false, "").await {
-        Ok((true, path)) if !path.is_empty() => {
-            let mut results = Results::new();
-            results.insert(
-                "uri".into(),
-                Variant::from(file_uri(Path::new(&path)))
-                    .try_into()
-                    .expect("a string"),
-            );
-            (request::SUCCESS, results)
-        }
-        Ok(_) => {
-            log::warn!("the compositor took no screenshot");
-            request::failed()
-        }
-        Err(e) => {
-            log::warn!("screenshot failed: {e}");
-            request::failed()
-        }
+    let Some(niri) = env.niri.clone() else {
+        return Err(error);
+    };
+    log::info!("the GNOME screenshot call failed ({error}); taking the focused output via niri");
+    unblock(move || niri.screenshot(Shot::Screen { pointer })).await
+}
+
+async fn shell_screenshot(connection: &Connection, pointer: bool) -> io::Result<PathBuf> {
+    let shell = ShellProxy::new(connection)
+        .await
+        .map_err(io::Error::other)?;
+    match shell
+        .screenshot(pointer, false, "")
+        .await
+        .map_err(io::Error::other)?
+    {
+        (true, path) if !path.is_empty() => Ok(PathBuf::from(path)),
+        _ => Err(io::Error::other("the compositor took no screenshot")),
     }
 }
 
@@ -120,9 +345,15 @@ async fn capture(connection: &Connection, pointer: bool) -> Response {
 impl Portal {
     #[zbus(property, name = "version")]
     fn version(&self) -> u32 {
-        2
+        3
     }
 
+    #[zbus(property, name = "AvailableTargets")]
+    async fn available_targets(&self, #[zbus(connection)] connection: &Connection) -> u32 {
+        self.available(connection).await
+    }
+
+    #[zbus(out_args("response", "results"))]
     async fn screenshot(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -130,12 +361,29 @@ impl Portal {
         app_id: String,
         _parent_window: String,
         options: HashMap<String, OwnedVariant>,
-    ) -> Response {
+    ) -> (u32, Results) {
         let interactive = flag(&options, "interactive").unwrap_or(false);
-        let ui = self.ui.clone();
-        let shell_connection = connection.clone();
+        let requested = number(&options, "target");
+        let available = self.available(connection).await;
+        let env = Env {
+            connection: connection.clone(),
+            ui: self.ui.clone(),
+            niri: self.niri.clone(),
+        };
         let work = async move {
-            let mut pointer = false;
+            let target = match negotiate(requested, available) {
+                Ok(target) => target,
+                Err(bit) => {
+                    log::warn!("screenshot target {bit:#x} is not available ({available:#x})");
+                    return request::failed();
+                }
+            };
+            let mut capture = Capture {
+                target,
+                pointer: false,
+                delay: 0,
+            };
+            let mut settle = Duration::ZERO;
             if interactive {
                 let requester = if app_id.is_empty() {
                     None
@@ -143,31 +391,38 @@ impl Portal {
                     let id = app_id.clone();
                     Some(unblock(move || desktop::app_info(&id).name).await)
                 };
+                let initial = initial_target(requested.and_then(Target::from_bit), available);
                 let choice = dialog::show(
-                    &ui,
+                    &env.ui,
                     dialog::Options::new(
                         rust_i18n::t!("screenshot.title").into_owned(),
                         420.0,
-                        340.0,
+                        460.0,
                     ),
-                    move |reply, window, cx| Dialog::new(requester, reply, window, cx),
+                    move |reply, window, cx| {
+                        Dialog::new(requester, available, initial, reply, window, cx)
+                    },
                 )
                 .await;
-                let Some(Capture {
-                    pointer: wanted,
-                    delay,
-                }) = choice
-                else {
+                let Some(choice) = choice else {
                     return request::cancelled();
                 };
-                pointer = wanted;
-                sleep(DIALOG_GONE + Duration::from_secs(delay.into())).await;
+                capture = choice;
+                settle = DIALOG_GONE;
             }
-            capture(&shell_connection, pointer).await
+            match take(&env, capture, settle).await {
+                Ok(Some(path)) => done(&path),
+                Ok(None) => request::cancelled(),
+                Err(e) => {
+                    log::warn!("screenshot failed: {e}");
+                    request::failed()
+                }
+            }
         };
         request::run(connection, handle, work).await
     }
 
+    #[zbus(out_args("response", "results"))]
     async fn pick_color(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -175,7 +430,7 @@ impl Portal {
         _app_id: String,
         _parent_window: String,
         _options: HashMap<String, OwnedVariant>,
-    ) -> Response {
+    ) -> (u32, Results) {
         let shell_connection = connection.clone();
         let work = async move {
             let shell = match ShellProxy::new(&shell_connection).await {
@@ -213,16 +468,12 @@ impl Portal {
 
 // The dialog
 
-/// What the user asked for.
-struct Capture {
-    pointer: bool,
-    /// Seconds to wait before the picture.
-    delay: u32,
-}
-
 struct Dialog {
     focus: FocusHandle,
     requester: Option<String>,
+    /// The targets on offer.
+    available: u32,
+    target: Target,
     pointer: bool,
     delay: u32,
     reply: Reply<Capture>,
@@ -231,6 +482,8 @@ struct Dialog {
 impl Dialog {
     fn new(
         requester: Option<String>,
+        available: u32,
+        target: Target,
         reply: Reply<Capture>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -240,6 +493,8 @@ impl Dialog {
         Self {
             focus,
             requester,
+            available,
+            target,
             pointer: false,
             delay: 0,
             reply,
@@ -248,6 +503,7 @@ impl Dialog {
 
     fn confirm(&mut self, window: &mut Window) {
         let capture = Capture {
+            target: self.target,
             pointer: self.pointer,
             delay: self.delay,
         };
@@ -261,6 +517,25 @@ impl Dialog {
                 .into_owned()
                 .into(),
         }
+    }
+}
+
+impl Target {
+    /// Title and explanation in the dialog.
+    fn describe(self) -> (String, String) {
+        let (title, detail) = match self {
+            Target::Screen => ("screenshot.screen", "screenshot.screen_detail"),
+            Target::Window => ("screenshot.window", "screenshot.window_detail"),
+            Target::Area => ("screenshot.area", "screenshot.area_detail"),
+            Target::ActiveWindow => (
+                "screenshot.active_window",
+                "screenshot.active_window_detail",
+            ),
+        };
+        (
+            rust_i18n::t!(title).into_owned(),
+            rust_i18n::t!(detail).into_owned(),
+        )
     }
 }
 
@@ -300,6 +575,40 @@ impl Render for Dialog {
             Some(name) => rust_i18n::t!("screenshot.subtitle_app", app = name).into_owned(),
             None => rust_i18n::t!("screenshot.subtitle").into_owned(),
         };
+
+        let targets = Target::ALL
+            .into_iter()
+            .filter(|target| self.available & target.bit() != 0)
+            .enumerate()
+            .map(|(i, target)| {
+                let selected = self.target == target;
+                let (title, detail) = target.describe();
+                widgets::row(("target", i), selected, &t)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.target = target;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap_3()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(widgets::row_fg(selected, &t))
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .map(widgets::small)
+                                    .text_color(widgets::row_muted(selected, &t))
+                                    .child(detail),
+                            ),
+                    )
+            })
+            .collect::<Vec<_>>();
 
         let pointer =
             widgets::switch("pointer", self.pointer, &t).on_click(cx.listener(|this, _, _, cx| {
@@ -362,12 +671,17 @@ impl Render for Dialog {
             ))
             .child(
                 dialog::body()
-                    .child(setting(
-                        &rust_i18n::t!("screenshot.screen"),
-                        &rust_i18n::t!("screenshot.screen_detail"),
-                        widgets::note(rust_i18n::t!("screenshot.entire_screen").into_owned(), &t),
-                        &t,
-                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(widgets::label(
+                                rust_i18n::t!("screenshot.target").into_owned(),
+                                &t,
+                            ))
+                            .child(widgets::list_box(&t).children(targets)),
+                    )
                     .child(setting(
                         &rust_i18n::t!("screenshot.pointer"),
                         &rust_i18n::t!("screenshot.pointer_detail"),
@@ -410,6 +724,40 @@ impl Render for Dialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn targets_follow_what_niri_offers() {
+        assert_eq!(available_targets(false, false), 0);
+        assert_eq!(available_targets(true, false), 1);
+        assert_eq!(available_targets(false, true), 15);
+        assert_eq!(available_targets(true, true), 15);
+    }
+
+    #[test]
+    fn missing_target_keeps_the_old_behaviour() {
+        assert_eq!(negotiate(None, 1), Ok(Target::Screen));
+        assert_eq!(negotiate(None, 15), Ok(Target::Screen));
+    }
+
+    #[test]
+    fn target_must_be_one_advertised_bit() {
+        assert_eq!(negotiate(Some(8), 15), Ok(Target::ActiveWindow));
+        assert_eq!(negotiate(Some(4), 15), Ok(Target::Area));
+        // Not advertised.
+        assert_eq!(negotiate(Some(2), 1), Err(2));
+        // A bitmask, zero and unknown bits are not targets.
+        assert_eq!(negotiate(Some(3), 15), Err(3));
+        assert_eq!(negotiate(Some(0), 15), Err(0));
+        assert_eq!(negotiate(Some(16), 31), Err(16));
+    }
+
+    #[test]
+    fn dialog_starts_on_the_hint_when_it_is_offered() {
+        assert_eq!(initial_target(Some(Target::Area), 15), Target::Area);
+        assert_eq!(initial_target(Some(Target::Area), 1), Target::Screen);
+        assert_eq!(initial_target(None, 15), Target::Screen);
+        assert_eq!(initial_target(None, 14), Target::Window);
+    }
 
     #[test]
     fn file_uri_escapes_what_a_uri_cannot_hold() {
