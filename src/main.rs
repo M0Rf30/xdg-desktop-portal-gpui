@@ -15,6 +15,7 @@ mod input;
 rust_i18n::i18n!("locales", fallback = "en");
 mod portals;
 mod request;
+mod shortcuts;
 mod theme;
 mod virtual_input;
 mod widgets;
@@ -40,6 +41,11 @@ Options:
   -r, --replace   take over the bus name from a running instance
   -h, --help      show this help
   --version       show the version
+
+Run by the niri binds of the GlobalShortcuts portal, not by hand:
+  --activate APP SHORTCUT    tell the running portal that the key of SHORTCUT
+                             of the application APP was pressed
+  --deactivate APP SHORTCUT  the same for the key being released
 ";
 
 fn main() {
@@ -52,12 +58,31 @@ fn main() {
     i18n::init();
 
     let mut replace = false;
-    for arg in std::env::args().skip(1) {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "-r" | "--replace" => replace = true,
             "-h" | "--help" => return print!("{USAGE}"),
             "--version" => {
                 return println!("xdg-desktop-portal-gpui {}", env!("CARGO_PKG_VERSION"));
+            }
+            "--activate" | "--deactivate" => {
+                let event = if arg == "--activate" {
+                    shortcuts::activation::Event::Activate
+                } else {
+                    shortcuts::activation::Event::Deactivate
+                };
+                let (Some(app), Some(shortcut)) = (args.next(), args.next()) else {
+                    eprintln!(
+                        "xdg-desktop-portal-gpui: {arg} needs an application and a shortcut\n\n{USAGE}"
+                    );
+                    std::process::exit(2);
+                };
+                if let Err(e) = shortcuts::activation::send(event, &app, &shortcut) {
+                    eprintln!("xdg-desktop-portal-gpui: {e}");
+                    std::process::exit(1);
+                }
+                return;
             }
             _ => {
                 eprintln!("xdg-desktop-portal-gpui: unknown option {arg}\n\n{USAGE}");

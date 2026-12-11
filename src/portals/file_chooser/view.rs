@@ -1083,7 +1083,7 @@ mod tests {
             home: folder.0.clone(),
             db: Arc::new(MimeDb::parse("*.txt:text/plain\n*.png:image/png", "", "")),
         };
-        let (reply, answer) = Reply::for_test();
+        let (reply, answer) = Reply::detached();
         let (chooser, cx) = cx.add_window_view(|window, cx| Chooser::new(setup, reply, window, cx));
         // The folder is read on a thread of its own.
         cx.executor().allow_parking();

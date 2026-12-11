@@ -41,9 +41,9 @@ pub fn bind_keys(cx: &mut App) {
 pub struct Reply<T>(Option<oneshot::Sender<T>>);
 
 impl<T> Reply<T> {
-    /// A reply and the end that receives its answer, for tests of views.
+    /// A reply with no window behind it, and the receiver of its answer, for view tests.
     #[cfg(test)]
-    pub fn for_test() -> (Self, oneshot::Receiver<T>) {
+    pub fn detached() -> (Self, oneshot::Receiver<T>) {
         let (tx, rx) = oneshot::channel();
         (Self(Some(tx)), rx)
     }

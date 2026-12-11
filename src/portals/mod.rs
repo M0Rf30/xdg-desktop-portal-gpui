@@ -8,6 +8,7 @@ mod background;
 mod dynamic_launcher;
 mod email;
 mod file_chooser;
+mod global_shortcuts;
 mod inhibit;
 mod lockdown;
 mod notification;
@@ -30,6 +31,7 @@ pub async fn serve(ui: Ui, replace: bool) -> zbus::Result<Connection> {
     // sources through ScreenCast).
     let screencast = screencast::Portal::new(ui.clone());
     let sessions = screencast.sessions();
+    let (shortcuts, activation) = global_shortcuts::pair(ui.clone());
     Builder::session()
         .serve_at(OBJECT_PATH, access::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, account::Portal::new(ui.clone()))
@@ -38,6 +40,8 @@ pub async fn serve(ui: Ui, replace: bool) -> zbus::Result<Connection> {
         .serve_at(OBJECT_PATH, dynamic_launcher::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, email::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, file_chooser::Portal::new(ui.clone()))
+        .serve_at(OBJECT_PATH, shortcuts)
+        .serve_at(global_shortcuts::ACTIVATION_PATH, activation)
         .serve_at(OBJECT_PATH, inhibit::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, lockdown::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, notification::Portal::new(ui.clone()))

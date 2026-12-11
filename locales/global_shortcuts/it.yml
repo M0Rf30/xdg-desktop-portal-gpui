@@ -1,0 +1,19 @@
+_version: 1
+global_shortcuts:
+  window_title: Scorciatoie globali
+  title: Imposta le scorciatoie globali
+  title_app: "Imposta le scorciatoie globali di %{app}"
+  title_configure: Scorciatoie globali
+  title_configure_app: "Scorciatoie globali di %{app}"
+  subtitle: Scegli i tasti che attivano ogni azione, anche quando l'app non è in primo piano.
+  hint: Fai clic su un campo e premi i tasti. Backspace lo svuota, Esc interrompe.
+  not_set: Non impostata
+  press_keys: Premi i tasti…
+  clash: "Stessi tasti di “%{other}”"
+  needs_modifier: Aggiungi Ctrl, Alt o Super a questo tasto
+  missing_include: "niri non carica ancora il file delle scorciatoie, quindi questi tasti non funzioneranno. Aggiungi questa riga in fondo alla configurazione di niri:"
+  copy: Copia
+  copied: Copiata
+  cancel: Annulla
+  bind: Associa
+  save: Salva

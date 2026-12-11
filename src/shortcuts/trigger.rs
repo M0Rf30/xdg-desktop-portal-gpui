@@ -1,0 +1,379 @@
+//! Shortcut triggers in the two notations this backend meets.
+//!
+//! Applications speak the XDG shortcuts spec: `+`-separated modifiers (`CTRL`, `ALT`,
+//! `SHIFT`, `NUM`, `LOGO`) and an XKB keysym name last, like `CTRL+SHIFT+a` or `LOGO+x`.
+//! niri's config wants `Ctrl+Shift+A` and `Super+X`. One [`Trigger`] holds the modifiers
+//! and the key and prints either way; [`Trigger::parse`] reads either way too, and also what
+//! other backends accept (`Ctrl+Alt+T`, `Meta+t`, `Mod+Return`).
+//!
+//! `NUM` names Num Lock, which niri ignores when it matches a bind, so it is read and
+//! dropped.
+
+use gpui::Keystroke;
+
+/// What must be held with the key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Modifiers {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub logo: bool,
+}
+
+/// A key and the modifiers held with it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Trigger {
+    pub modifiers: Modifiers,
+    /// The keysym name in its canonical spelling: `a`, `Return`, `F5`, `Page_Up`.
+    key: String,
+}
+
+/// Keysym names whose canonical spelling is not all lowercase, for matching a name written in
+/// another case (`return`, `RETURN`) and for the names gpui reports in lowercase.
+const NAMED: &[&str] = &[
+    "Return",
+    "Escape",
+    "Tab",
+    "BackSpace",
+    "Delete",
+    "Insert",
+    "Home",
+    "End",
+    "Page_Up",
+    "Page_Down",
+    "Left",
+    "Right",
+    "Up",
+    "Down",
+    "Print",
+    "Pause",
+    "Scroll_Lock",
+    "Menu",
+    "Caps_Lock",
+    "Num_Lock",
+    "KP_Enter",
+    "KP_Add",
+    "KP_Subtract",
+    "KP_Multiply",
+    "KP_Divide",
+    "KP_Decimal",
+    "KP_0",
+    "KP_1",
+    "KP_2",
+    "KP_3",
+    "KP_4",
+    "KP_5",
+    "KP_6",
+    "KP_7",
+    "KP_8",
+    "KP_9",
+    "XF86AudioLowerVolume",
+    "XF86AudioRaiseVolume",
+    "XF86AudioMute",
+    "XF86AudioMicMute",
+    "XF86AudioPlay",
+    "XF86AudioPause",
+    "XF86AudioStop",
+    "XF86AudioPrev",
+    "XF86AudioNext",
+    "XF86MonBrightnessUp",
+    "XF86MonBrightnessDown",
+    "XF86Back",
+    "XF86Forward",
+    "XF86Search",
+    "XF86HomePage",
+    "XF86Mail",
+    "XF86Calculator",
+    "XF86Explorer",
+    "XF86Favorites",
+    "XF86Refresh",
+    "XF86Sleep",
+    "XF86WWW",
+];
+
+/// Other names for the same key.
+const ALIASES: &[(&str, &str)] = &[
+    ("enter", "Return"),
+    ("esc", "Escape"),
+    ("prior", "Page_Up"),
+    ("pageup", "Page_Up"),
+    ("next", "Page_Down"),
+    ("pagedown", "Page_Down"),
+    ("back", "XF86Back"),
+    ("forward", "XF86Forward"),
+    ("sysrq", "Print"),
+];
+
+/// Punctuation as its keysym name; gpui reports the character itself.
+const PUNCTUATION: &[(char, &str)] = &[
+    (',', "comma"),
+    ('.', "period"),
+    ('/', "slash"),
+    (';', "semicolon"),
+    ('\'', "apostrophe"),
+    ('[', "bracketleft"),
+    (']', "bracketright"),
+    ('\\', "backslash"),
+    ('`', "grave"),
+    ('-', "minus"),
+    ('=', "equal"),
+    ('<', "less"),
+    ('>', "greater"),
+    ('?', "question"),
+    (':', "colon"),
+    ('"', "quotedbl"),
+    ('{', "braceleft"),
+    ('}', "braceright"),
+    ('|', "bar"),
+    ('~', "asciitilde"),
+    ('!', "exclam"),
+    ('@', "at"),
+    ('#', "numbersign"),
+    ('$', "dollar"),
+    ('%', "percent"),
+    ('^', "asciicircum"),
+    ('&', "ampersand"),
+    ('*', "asterisk"),
+    ('(', "parenleft"),
+    (')', "parenright"),
+    ('_', "underscore"),
+    ('+', "plus"),
+    (' ', "space"),
+];
+
+/// Names that are modifiers, not keys.
+const MODIFIER_KEYS: &[&str] = &[
+    "ctrl", "control", "alt", "shift", "logo", "super", "win", "mod", "meta", "num", "platform",
+    "function",
+];
+
+/// The spelling of `name` that both XDG and niri use.
+fn canonical_key(name: &str) -> String {
+    let mut chars = name.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        if c.is_ascii_alphanumeric() {
+            return c.to_ascii_lowercase().to_string();
+        }
+        if let Some((_, named)) = PUNCTUATION.iter().find(|(p, _)| *p == c) {
+            return (*named).to_owned();
+        }
+        return name.to_owned();
+    }
+    let lower = name.to_ascii_lowercase();
+    if let Some((_, canonical)) = ALIASES.iter().find(|(alias, _)| *alias == lower) {
+        return (*canonical).to_owned();
+    }
+    if let Some(number) = lower.strip_prefix('f').and_then(|n| n.parse::<u8>().ok())
+        && (1..=35).contains(&number)
+    {
+        return format!("F{number}");
+    }
+    if let Some(canonical) = NAMED.iter().find(|n| n.to_ascii_lowercase() == lower) {
+        return (*canonical).to_owned();
+    }
+    if lower == "space" {
+        return "space".to_owned();
+    }
+    name.to_owned()
+}
+
+fn modifier(name: &str, into: &mut Modifiers) -> bool {
+    match name.to_ascii_lowercase().as_str() {
+        "ctrl" | "control" => into.ctrl = true,
+        "alt" => into.alt = true,
+        "shift" => into.shift = true,
+        "logo" | "super" | "win" | "mod" | "meta" => into.logo = true,
+        "num" => {}
+        _ => return false,
+    }
+    true
+}
+
+impl Trigger {
+    /// Reads a trigger written for the XDG spec or for niri; `None` when it does not name a
+    /// key, or a modifier is unknown.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
+        let key = parts.pop().filter(|k| !k.is_empty())?;
+        if MODIFIER_KEYS.contains(&key.to_ascii_lowercase().as_str()) {
+            return None;
+        }
+        let mut modifiers = Modifiers::default();
+        if !parts.into_iter().all(|m| modifier(m, &mut modifiers)) {
+            return None;
+        }
+        Some(Self {
+            modifiers,
+            key: canonical_key(key),
+        })
+    }
+
+    /// The trigger of a key press as gpui reports it; `None` for a modifier pressed alone.
+    pub fn from_keystroke(keystroke: &Keystroke) -> Option<Self> {
+        if MODIFIER_KEYS.contains(&keystroke.key.as_str()) || keystroke.key.is_empty() {
+            return None;
+        }
+        let m = &keystroke.modifiers;
+        Some(Self {
+            modifiers: Modifiers {
+                ctrl: m.control,
+                alt: m.alt,
+                shift: m.shift,
+                logo: m.platform,
+            },
+            key: canonical_key(&keystroke.key),
+        })
+    }
+
+    /// Whether the trigger can be grabbed without breaking typing: a letter, digit or
+    /// editing key needs Ctrl, Alt or Super with it, while function and media keys do not.
+    pub fn can_stand_alone(&self) -> bool {
+        let m = self.modifiers;
+        if m.ctrl || m.alt || m.logo {
+            return true;
+        }
+        let key = self.key.as_str();
+        key.starts_with("XF86")
+            || matches!(key, "Print" | "Pause" | "Scroll_Lock" | "Menu")
+            || key
+                .strip_prefix('F')
+                .is_some_and(|n| n.parse::<u8>().is_ok())
+    }
+
+    fn modifier_names(&self, names: [&'static str; 4]) -> impl Iterator<Item = &'static str> {
+        let m = self.modifiers;
+        [m.ctrl, m.alt, m.shift, m.logo]
+            .into_iter()
+            .zip(names)
+            .filter_map(|(held, name)| held.then_some(name))
+    }
+
+    /// The XDG spelling: `CTRL+SHIFT+a`, `LOGO+Return`.
+    pub fn xdg(&self) -> String {
+        let mut out = String::new();
+        for name in self.modifier_names(["CTRL", "ALT", "SHIFT", "LOGO"]) {
+            out.push_str(name);
+            out.push('+');
+        }
+        out.push_str(&self.key);
+        out
+    }
+
+    /// The niri spelling, which is also what the dialogs show: `Ctrl+Shift+A`, `Super+Return`.
+    pub fn niri(&self) -> String {
+        let mut out = String::new();
+        for name in self.modifier_names(["Ctrl", "Alt", "Shift", "Super"]) {
+            out.push_str(name);
+            out.push('+');
+        }
+        if self.key.len() == 1 {
+            out.push_str(&self.key.to_ascii_uppercase());
+        } else {
+            out.push_str(&self.key);
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> Trigger {
+        Trigger::parse(text).unwrap_or_else(|| panic!("{text} should parse"))
+    }
+
+    #[test]
+    fn xdg_triggers_become_niri_binds() {
+        assert_eq!(parse("CTRL+SHIFT+a").niri(), "Ctrl+Shift+A");
+        assert_eq!(parse("LOGO+x").niri(), "Super+X");
+        assert_eq!(parse("CTRL+ALT+Delete").niri(), "Ctrl+Alt+Delete");
+        assert_eq!(parse("LOGO+Return").niri(), "Super+Return");
+        assert_eq!(parse("F5").niri(), "F5");
+    }
+
+    #[test]
+    fn niri_binds_become_xdg_triggers() {
+        assert_eq!(parse("Ctrl+Shift+A").xdg(), "CTRL+SHIFT+a");
+        assert_eq!(parse("Super+X").xdg(), "LOGO+x");
+        assert_eq!(parse("Mod+Return").xdg(), "LOGO+Return");
+        assert_eq!(parse("Win+Alt+L").xdg(), "ALT+LOGO+l");
+        assert_eq!(parse("ctrl+alt+t").xdg(), "CTRL+ALT+t");
+    }
+
+    #[test]
+    fn both_spellings_round_trip() {
+        for xdg in [
+            "CTRL+ALT+SHIFT+LOGO+z",
+            "CTRL+Page_Up",
+            "LOGO+comma",
+            "XF86AudioPlay",
+        ] {
+            assert_eq!(parse(xdg).xdg(), xdg);
+            assert_eq!(parse(&parse(xdg).niri()), parse(xdg));
+        }
+    }
+
+    #[test]
+    fn key_names_are_normalized() {
+        assert_eq!(parse("CTRL+enter").xdg(), "CTRL+Return");
+        assert_eq!(parse("CTRL+RETURN").xdg(), "CTRL+Return");
+        assert_eq!(parse("CTRL+pageup").xdg(), "CTRL+Page_Up");
+        assert_eq!(parse("CTRL+Prior").xdg(), "CTRL+Page_Up");
+        assert_eq!(parse("CTRL+f12").xdg(), "CTRL+F12");
+        assert_eq!(parse("CTRL+SPACE").xdg(), "CTRL+space");
+        assert_eq!(parse("LOGO+-").xdg(), "LOGO+minus");
+        assert_eq!(parse("LOGO+Cyrillic_ya").xdg(), "LOGO+Cyrillic_ya");
+    }
+
+    #[test]
+    fn num_lock_is_dropped() {
+        assert_eq!(parse("NUM+KP_1").xdg(), "KP_1");
+        assert_eq!(parse("CTRL+NUM+KP_1").niri(), "Ctrl+KP_1");
+    }
+
+    #[test]
+    fn malformed_triggers_are_refused() {
+        for bad in ["", "CTRL+", "+a", "HYPER+a", "CTRL+SHIFT", "Alt", "CTRL++a"] {
+            assert_eq!(Trigger::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn keystrokes_become_triggers() {
+        let stroke = |text: &'static str| Keystroke::parse(text).expect("a keystroke");
+        assert_eq!(
+            Trigger::from_keystroke(&stroke("ctrl-shift-a")).map(|t| t.xdg()),
+            Some("CTRL+SHIFT+a".into())
+        );
+        assert_eq!(
+            Trigger::from_keystroke(&stroke("super-enter")).map(|t| t.xdg()),
+            Some("LOGO+Return".into())
+        );
+        assert_eq!(
+            Trigger::from_keystroke(&stroke("alt-pageup")).map(|t| t.xdg()),
+            Some("ALT+Page_Up".into())
+        );
+        assert_eq!(
+            Trigger::from_keystroke(&stroke("ctrl-,")).map(|t| t.xdg()),
+            Some("CTRL+comma".into())
+        );
+        let lone_modifier = Keystroke {
+            key: "shift".into(),
+            ..Keystroke::default()
+        };
+        assert_eq!(Trigger::from_keystroke(&lone_modifier), None);
+    }
+
+    #[test]
+    fn plain_typing_keys_cannot_be_grabbed() {
+        assert!(!parse("a").can_stand_alone());
+        assert!(!parse("SHIFT+a").can_stand_alone());
+        assert!(!parse("Return").can_stand_alone());
+        assert!(parse("CTRL+a").can_stand_alone());
+        assert!(parse("LOGO+Return").can_stand_alone());
+        assert!(parse("F9").can_stand_alone());
+        assert!(parse("XF86AudioPlay").can_stand_alone());
+        assert!(parse("Print").can_stand_alone());
+    }
+}

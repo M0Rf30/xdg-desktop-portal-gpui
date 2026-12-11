@@ -1,0 +1,19 @@
+_version: 1
+global_shortcuts:
+  window_title: Global Shortcuts
+  title: Set up global shortcuts
+  title_app: "Set up global shortcuts for %{app}"
+  title_configure: Global shortcuts
+  title_configure_app: "Global shortcuts of %{app}"
+  subtitle: Choose the keys that trigger each action, even when the app is not in the foreground.
+  hint: Click a field and press the keys. Backspace clears it, Escape stops.
+  not_set: Not set
+  press_keys: Press the keys…
+  clash: "Same keys as “%{other}”"
+  needs_modifier: Add Ctrl, Alt or Super to this key
+  missing_include: "niri does not load the shortcuts file yet, so these keys will not work. Add this line at the end of your niri config:"
+  copy: Copy
+  copied: Copied
+  cancel: Cancel
+  bind: Bind
+  save: Save
