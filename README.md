@@ -46,7 +46,7 @@ Then route the portals to it, for example in `/etc/xdg-desktop-portal/niri-porta
 ```ini
 [preferred]
 default=gpui;
-org.freedesktop.impl.portal.FileChooser=cosmic;
+org.freedesktop.impl.portal.FileChooser=skwir;
 org.freedesktop.impl.portal.Secret=oo7-portal;
 ```
 
