@@ -7142,6 +7142,7 @@ dependencies = [
  "tracing-subscriber",
  "unicode-segmentation",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "xkbcommon",

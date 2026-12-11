@@ -10,5 +10,7 @@ remote_desktop:
   keyboard_detail: Premere tasti e scrivere testo
   pointer: Mouse e touchpad
   pointer_detail: Muovere il puntatore, fare clic e scorrere
+  clipboard: Appunti
+  clipboard_detail: Consentire all'app di leggere ciò che copi e di proporre contenuti da incollare
   remember: Ricorda questa scelta
   allow: Consenti

@@ -21,7 +21,11 @@
 //! session shares (every monitor when it shares nothing), as niri lays them out.
 //!
 //! No touchscreen is offered: neither niri nor the protocols it implements can inject touch
-//! points. The clipboard is another interface's work; [`Remote`] has the state it hooks into.
+//! points.
+//!
+//! The clipboard is [`super::clipboard`]'s: `RequestClipboard` marks the session, `Start` asks
+//! the user about it in the same dialog as the devices, and the clipboard connection made
+//! for a started session lives in [`Remote::clipboard`] until the session closes.
 
 use std::{
     collections::HashMap,
@@ -34,12 +38,14 @@ use std::{
 use serde_json::Value;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, fdo};
 
+use super::clipboard;
 use super::screencast::{
     Answer, Ask, Sessions, Source, State, Stream, decide, decode_restore, encode_restore, lock,
     open_session, start_sources, streams_value, variant,
 };
 use crate::{
     bridge::{Ui, unblock},
+    data_control::Clipboard,
     eis,
     request::{self, Results},
     virtual_input::{self, Axis, Devices, Injector},
@@ -65,9 +71,23 @@ pub(super) struct Remote {
     /// is all of them).
     devices: Option<u32>,
     started: Option<Arc<Started>>,
-    /// Whether the session's clipboard is on, which `Start` reports. Nothing turns it on yet:
-    /// the Clipboard interface will, once it exists.
-    pub clipboard_enabled: bool,
+    /// `RequestClipboard` was called: `Start` offers the user to share the clipboard.
+    clipboard_requested: bool,
+    /// The session's clipboard, once it started with the user's consent; `Start` reports
+    /// its presence as `clipboard_enabled`.
+    pub clipboard: Option<Arc<Clipboard>>,
+}
+
+impl Remote {
+    /// Marks the session as wanting the clipboard. Only before it starts: the user is
+    /// asked about it once, with the devices.
+    pub fn request_clipboard(&mut self) -> Result<(), String> {
+        if self.started.is_some() {
+            return Err("the clipboard must be requested before the session starts".into());
+        }
+        self.clipboard_requested = true;
+        Ok(())
+    }
 }
 
 /// A started session: what the user allowed, and the means to act on it.
@@ -573,7 +593,7 @@ impl Portal {
         let connection_for_work = connection.clone();
         let work = async move {
             let connection = connection_for_work;
-            let (devices, select, persist_mode, restore, clipboard_enabled) = {
+            let (devices, select, persist_mode, restore, clipboard_requested) = {
                 let sessions = lock(&sessions);
                 let Some(state) = sessions.get(&session_handle) else {
                     log::warn!("start of unknown session {session_handle}");
@@ -592,7 +612,7 @@ impl Portal {
                     state.select,
                     state.persist_mode,
                     state.restore.clone(),
-                    remote.clipboard_enabled,
+                    remote.clipboard_requested,
                 )
             };
             let persist_mode = options
@@ -609,12 +629,14 @@ impl Portal {
                 app_id,
                 select,
                 devices,
+                clipboard: clipboard_requested && clipboard::available().await,
                 persist_mode,
                 restore,
             };
             let Some(Answer {
                 sources,
                 devices: granted,
+                clipboard: clipboard_granted,
                 persist_mode,
             }) = decide(&ui, &connection, ask).await
             else {
@@ -650,9 +672,15 @@ impl Portal {
                 None => Vec::new(),
             };
 
+            let clipboard = if clipboard_granted {
+                clipboard::enable(&connection, &session_handle).await
+            } else {
+                None
+            };
+
             let mut results = Results::new();
             results.insert("devices".into(), variant(granted));
-            results.insert("clipboard_enabled".into(), variant(clipboard_enabled));
+            results.insert("clipboard_enabled".into(), variant(clipboard.is_some()));
             if select.is_some() {
                 match streams_value(&streams) {
                     Ok(value) => {
@@ -665,7 +693,7 @@ impl Portal {
                 }
             }
             if persist_mode != 0 {
-                match encode_restore(granted, &sources) {
+                match encode_restore(granted, clipboard_granted, &sources) {
                     Ok(data) => {
                         results.insert("persist_mode".into(), variant(persist_mode));
                         results.insert("restore_data".into(), data);
@@ -691,6 +719,7 @@ impl Portal {
                 return request::failed();
             };
             remote.started = Some(Arc::new(started));
+            remote.clipboard = clipboard;
             (request::SUCCESS, results)
         };
         request::run(connection, handle, work).await

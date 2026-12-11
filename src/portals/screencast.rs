@@ -32,8 +32,8 @@ use futures::{
     future::{Either, join, select},
 };
 use gpui::{
-    Context, FocusHandle, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, actions, div,
+    Context, Div, FocusHandle, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, actions, div,
     prelude::FluentBuilder, px,
 };
 use zbus::{
@@ -318,10 +318,11 @@ impl Saved {
 }
 
 /// What a remembered selection holds: the devices of a remote-desktop session (none for a
-/// plain screen cast) and the sources.
+/// plain screen cast), whether the user shared the clipboard, and the sources.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Restored {
     pub devices: u32,
+    pub clipboard: bool,
     pub sources: Vec<Saved>,
 }
 
@@ -368,9 +369,14 @@ fn saved_sources(streams: &Array<'_>) -> Option<Vec<Saved>> {
 }
 
 /// `restore_data` as `(suv)`: provider, layout version, and the payload: `a(uuss)` of the
-/// sources for a screen cast, `(ua(uuss))` of the device types and the sources for a
-/// remote-desktop session (`devices` other than 0).
-pub(super) fn encode_restore(devices: u32, sources: &[Source]) -> zbus::Result<OwnedVariant> {
+/// sources for a screen cast, `(ua(uuss)b)` of the device types, the sources and whether the
+/// clipboard was shared for a remote-desktop session (`devices` other than 0). The `b` is
+/// missing from what earlier versions wrote, which reads as not shared.
+pub(super) fn encode_restore(
+    devices: u32,
+    clipboard: bool,
+    sources: &[Source],
+) -> zbus::Result<OwnedVariant> {
     let streams = Variant::Array(sources_array(sources)?);
     let payload = if devices == 0 {
         streams
@@ -379,6 +385,7 @@ pub(super) fn encode_restore(devices: u32, sources: &[Source]) -> zbus::Result<O
             Structure::builder()
                 .add_field(devices)
                 .append_field(streams)
+                .add_field(clipboard)
                 .build()?,
         )
     };
@@ -409,14 +416,20 @@ pub(super) fn decode_restore(data: &OwnedVariant) -> Option<Restored> {
     match &**payload {
         Variant::Array(streams) => Some(Restored {
             devices: 0,
+            clipboard: false,
             sources: saved_sources(streams)?,
         }),
         Variant::Structure(remote) => {
-            let [devices, Variant::Array(streams)] = remote.fields() else {
-                return None;
+            let (devices, streams, clipboard) = match remote.fields() {
+                [devices, Variant::Array(streams)] => (devices, streams, false),
+                [devices, Variant::Array(streams), clipboard] => {
+                    (devices, streams, clipboard.downcast_ref::<bool>().ok()?)
+                }
+                _ => return None,
             };
             Some(Restored {
                 devices: devices.downcast_ref::<u32>().ok()?,
+                clipboard,
                 sources: saved_sources(streams)?,
             })
         }
@@ -982,6 +995,8 @@ pub(super) struct Ask {
     pub select: Option<Selection>,
     /// The device types the app wants to control; 0 for a plain screen cast.
     pub devices: u32,
+    /// Whether to offer sharing the clipboard.
+    pub clipboard: bool,
     pub persist_mode: u32,
     pub restore: Option<Restored>,
 }
@@ -991,6 +1006,8 @@ pub(super) struct Answer {
     pub sources: Vec<Source>,
     /// The device types granted, a subset of the ones asked for.
     pub devices: u32,
+    /// Whether the user shared the clipboard; never when it was not offered.
+    pub clipboard: bool,
     /// The persist mode to hand back: the one asked for when the user agreed to be
     /// remembered, 0 otherwise.
     pub persist_mode: u32,
@@ -1003,12 +1020,16 @@ pub(super) async fn decide(ui: &Ui, connection: &Connection, ask: Ask) -> Option
         Some(_) => inventory(connection).await,
         None => (Vec::new(), Vec::new()),
     };
+    // The clipboard is as much a permission as the devices: what was remembered must have
+    // included it.
     if let Some(saved) = &ask.restore
+        && (saved.clipboard || !ask.clipboard)
         && let Some(sources) = restore(saved, ask.devices, ask.select.as_ref(), &monitors, &windows)
     {
         return Some(Answer {
             sources,
             devices: ask.devices,
+            clipboard: ask.clipboard,
             persist_mode: ask.persist_mode,
         });
     }
@@ -1026,14 +1047,17 @@ pub(super) async fn decide(ui: &Ui, connection: &Connection, ask: Ask) -> Option
         types,
         multiple,
         devices: ask.devices,
+        clipboard: ask.clipboard,
         can_remember: ask.persist_mode != 0,
         requester,
     };
     let options = if ask.devices != 0 && types == 0 {
+        // A row more for the clipboard.
+        let height = if ask.clipboard { 376.0 } else { 320.0 };
         dialog::Options::new(
             rust_i18n::t!("remote_desktop.window_title").into_owned(),
             480.0,
-            320.0,
+            height,
         )
     } else {
         let title = if ask.devices != 0 {
@@ -1046,6 +1070,7 @@ pub(super) async fn decide(ui: &Ui, connection: &Connection, ask: Ask) -> Option
     let Pick {
         sources,
         devices,
+        clipboard,
         remember,
     } = dialog::show(ui, options, move |reply, window, cx| {
         Picker::new(spec, reply, window, cx)
@@ -1054,6 +1079,7 @@ pub(super) async fn decide(ui: &Ui, connection: &Connection, ask: Ask) -> Option
     Some(Answer {
         sources,
         devices,
+        clipboard,
         persist_mode: if remember { ask.persist_mode } else { 0 },
     })
 }
@@ -1228,6 +1254,7 @@ impl Portal {
                 app_id,
                 select: Some(select),
                 devices: 0,
+                clipboard: false,
                 persist_mode,
                 restore,
             };
@@ -1262,7 +1289,7 @@ impl Portal {
                 }
             }
             if persist_mode != 0 {
-                match encode_restore(0, &sources) {
+                match encode_restore(0, false, &sources) {
                     Ok(data) => {
                         results.insert("persist_mode".into(), variant(persist_mode));
                         results.insert("restore_data".into(), data);
@@ -1337,6 +1364,8 @@ struct Spec {
     multiple: bool,
     /// Device types the app wants to control; 0 for a plain screen cast.
     devices: u32,
+    /// Whether to ask about sharing the clipboard.
+    clipboard: bool,
     can_remember: bool,
     requester: Option<String>,
 }
@@ -1345,6 +1374,7 @@ struct Pick {
     sources: Vec<Source>,
     /// The device types the user left allowed.
     devices: u32,
+    clipboard: bool,
     remember: bool,
 }
 
@@ -1361,6 +1391,35 @@ const DEVICE_ROWS: [(u32, &str, &str); 2] = [
         "remote_desktop.pointer_detail",
     ),
 ];
+
+/// A row of the remote-desktop dialog: a checkbox for something the app may be allowed,
+/// with a line on what it lets the app do. `index` tells the rows apart.
+fn consent_row(index: usize, allowed: bool, label: &str, detail: &str, t: &Theme) -> Stateful<Div> {
+    div()
+        .id(("device", index))
+        .flex()
+        .items_center()
+        .gap_2()
+        .cursor_pointer()
+        .child(widgets::checkbox(("device-box", index), allowed, t))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(t.fg)
+                        .child(rust_i18n::t!(label).into_owned()),
+                )
+                .child(
+                    div()
+                        .map(widgets::small)
+                        .text_color(t.muted)
+                        .child(rust_i18n::t!(detail).into_owned()),
+                ),
+        )
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -1402,6 +1461,8 @@ struct Picker {
     sources: bool,
     /// The device types asked for, and whether each is still allowed.
     devices: Vec<(u32, bool)>,
+    /// Whether the clipboard is asked about, and if so whether it is still allowed.
+    clipboard: Option<bool>,
     can_remember: bool,
     remember: bool,
     requester: Option<String>,
@@ -1437,6 +1498,7 @@ impl Picker {
                 .filter(|(device, ..)| spec.devices & device != 0)
                 .map(|(device, ..)| (*device, true))
                 .collect(),
+            clipboard: spec.clipboard.then_some(true),
             can_remember: spec.can_remember,
             remember: true,
             requester: spec.requester,
@@ -1524,6 +1586,7 @@ impl Picker {
             Pick {
                 sources,
                 devices,
+                clipboard: self.clipboard.unwrap_or(false),
                 remember,
             },
             window,
@@ -1567,45 +1630,42 @@ impl Render for Picker {
         let can_share = self.can_confirm();
         let controls = !self.devices.is_empty();
 
-        let devices = div().flex().flex_col().flex_none().gap_2().children(
-            self.devices
-                .iter()
-                .enumerate()
-                .map(|(index, (device, allowed))| {
-                    let &(_, label, detail) = DEVICE_ROWS
-                        .iter()
-                        .find(|(kind, ..)| kind == device)
-                        .expect("every device has a row");
-                    div()
-                        .id(("device", index))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .cursor_pointer()
-                        .child(widgets::checkbox(("device-box", index), *allowed, &t))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(t.fg)
-                                        .child(rust_i18n::t!(label).into_owned()),
-                                )
-                                .child(
-                                    div()
-                                        .map(widgets::small)
-                                        .text_color(t.muted)
-                                        .child(rust_i18n::t!(detail).into_owned()),
-                                ),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.devices[index].1 = !this.devices[index].1;
-                            cx.notify();
-                        }))
-                }),
-        );
+        let clipboard = self.clipboard.map(|allowed| {
+            consent_row(
+                self.devices.len(),
+                allowed,
+                "remote_desktop.clipboard",
+                "remote_desktop.clipboard_detail",
+                &t,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.clipboard = this.clipboard.map(|allowed| !allowed);
+                cx.notify();
+            }))
+        });
+        let devices = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_2()
+            .children(
+                self.devices
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (device, allowed))| {
+                        let &(_, label, detail) = DEVICE_ROWS
+                            .iter()
+                            .find(|(kind, ..)| kind == device)
+                            .expect("every device has a row");
+                        consent_row(index, *allowed, label, detail, &t).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.devices[index].1 = !this.devices[index].1;
+                                cx.notify();
+                            },
+                        ))
+                    }),
+            )
+            .children(clipboard);
 
         let tabs = div()
             .flex()
@@ -1850,11 +1910,12 @@ mod tests {
             Source::Window(window(7, "org.mozilla.firefox", "Inbox — Mozilla Firefox")),
             Source::Virtual,
         ];
-        let data = encode_restore(0, &sources).expect("encodes");
+        let data = encode_restore(0, false, &sources).expect("encodes");
         assert_eq!(
             decode_restore(&data),
             Some(Restored {
                 devices: 0,
+                clipboard: false,
                 sources: saved_sources_of(&sources),
             })
         );
@@ -1870,11 +1931,12 @@ mod tests {
             Source::Monitor(monitor("DP-2", "DEL 0x1234 SN1")),
             Source::Window(window(3, "term", "work")),
         ];
-        let data = encode_restore(KEYBOARD | POINTER, &sources).expect("encodes");
+        let data = encode_restore(KEYBOARD | POINTER, true, &sources).expect("encodes");
         assert_eq!(
             decode_restore(&data),
             Some(Restored {
                 devices: KEYBOARD | POINTER,
+                clipboard: true,
                 sources: vec![
                     Saved::Monitor {
                         key: "DEL 0x1234 SN1".into()
@@ -1887,11 +1949,40 @@ mod tests {
             })
         );
         // Without sources: a session that only injects input.
-        let data = encode_restore(POINTER, &[]).expect("encodes");
+        let data = encode_restore(POINTER, false, &[]).expect("encodes");
         assert_eq!(
             decode_restore(&data),
             Some(Restored {
                 devices: POINTER,
+                clipboard: false,
+                sources: Vec::new(),
+            })
+        );
+    }
+
+    #[test]
+    fn restore_data_from_before_the_clipboard_reads_as_not_shared() {
+        let old: OwnedVariant = Variant::Structure(
+            Structure::builder()
+                .add_field(RESTORE_PROVIDER.to_string())
+                .add_field(RESTORE_VERSION)
+                .append_field(Variant::Variant(Box::new(Variant::Structure(
+                    Structure::builder()
+                        .add_field(POINTER)
+                        .append_field(Variant::Array(sources_array(&[]).expect("an array")))
+                        .build()
+                        .expect("a structure"),
+                ))))
+                .build()
+                .expect("a structure"),
+        )
+        .try_into()
+        .expect("owned");
+        assert_eq!(
+            decode_restore(&old),
+            Some(Restored {
+                devices: POINTER,
+                clipboard: false,
                 sources: Vec::new(),
             })
         );
@@ -1902,6 +1993,7 @@ mod tests {
         let monitors = [monitor("eDP-1", "k")];
         let saved = Restored {
             devices: POINTER,
+            clipboard: false,
             sources: vec![Saved::Monitor { key: "k".into() }],
         };
         let select = selection(MONITOR, false);
@@ -1926,6 +2018,7 @@ mod tests {
     fn a_session_without_sources_restores_with_none() {
         let saved = Restored {
             devices: KEYBOARD,
+            clipboard: false,
             sources: vec![Saved::Monitor { key: "gone".into() }],
         };
         assert_eq!(restore(&saved, KEYBOARD, None, &[], &[]), Some(Vec::new()));

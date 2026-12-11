@@ -6,6 +6,7 @@
 
 mod bridge;
 mod config;
+mod data_control;
 mod desktop;
 mod dialog;
 mod eis;

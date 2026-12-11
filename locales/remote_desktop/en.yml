@@ -10,5 +10,7 @@ remote_desktop:
   keyboard_detail: Press keys and type text
   pointer: Mouse and touchpad
   pointer_detail: Move the pointer, click and scroll
+  clipboard: Clipboard
+  clipboard_detail: Let the app read what you copy and offer content to paste
   remember: Remember this choice
   allow: Allow

@@ -28,11 +28,13 @@ percent-encoding = "2.3.2"
 png = "0.18"
 nix = { version = "0.32.0", features = ["user", "fs"] }
 libc = "0.2"
-# Input injection (src/virtual_input.rs): a Wayland client of its own, built from the crates
-# gpui's Wayland platform already pulls in.
+# Input injection (src/virtual_input.rs) and the clipboard (src/data_control.rs): Wayland
+# clients of their own, built from the crates gpui's Wayland platform already pulls in.
 calloop = "0.14"
 calloop-wayland-source = "0.4"
 wayland-client = "0.31"
+# ext_data_control_v1 is a staging protocol.
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 xkbcommon = "0.8"
