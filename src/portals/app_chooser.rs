@@ -23,7 +23,7 @@ use crate::{
     desktop::{self, AppInfo},
     dialog::{self, Cancel, Confirm, Reply},
     input::{self, InputState, TextChanged},
-    request::{self, Response, Results},
+    request::{self, Results},
     theme::Theme,
     widgets::{self, Kind},
 };
@@ -69,6 +69,7 @@ async fn infos(ids: Vec<String>) -> Vec<AppInfo> {
 #[zbus::interface(name = "org.freedesktop.impl.portal.AppChooser")]
 impl Portal {
     #[allow(clippy::too_many_arguments)]
+    #[zbus(out_args("response", "results"))]
     async fn choose_application(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -77,7 +78,7 @@ impl Portal {
         _parent_window: String,
         choices: Vec<String>,
         options: HashMap<String, OwnedVariant>,
-    ) -> Response {
+    ) -> (u32, Results) {
         let last_choice = string(&options, "last_choice");
         let content_type = string(&options, "content_type");
         let target = string(&options, "filename").or_else(|| string(&options, "uri"));

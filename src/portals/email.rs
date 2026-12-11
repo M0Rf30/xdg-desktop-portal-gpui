@@ -21,7 +21,7 @@ use super::account::file_uri;
 use crate::{
     bridge::{Ui, unblock},
     desktop,
-    request::{self, Response, Results},
+    request::{self, Results},
 };
 
 const MAILTO: &str = "x-scheme-handler/mailto";
@@ -191,6 +191,7 @@ fn open(id: &str, message: &Message, activation_token: Option<&str>) -> io::Resu
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Email")]
 impl Portal {
+    #[zbus(out_args("response", "results"))]
     async fn compose_email(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -198,7 +199,7 @@ impl Portal {
         app_id: String,
         _parent_window: String,
         options: HashMap<String, OwnedVariant>,
-    ) -> Response {
+    ) -> (u32, Results) {
         let message = Message::from_options(&options);
         let activation_token = string(&options, "activation_token");
         let work = async move {

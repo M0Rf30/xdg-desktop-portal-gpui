@@ -23,7 +23,7 @@ use crate::{
     bridge::{Ui, unblock},
     desktop::{self, AppInfo},
     dialog::{self, Cancel, Confirm, Reply},
-    request::{self, Response, Results},
+    request::{self, Results},
     theme::Theme,
     widgets::{self, Kind},
 };
@@ -73,6 +73,7 @@ fn raw_choices(options: &HashMap<String, OwnedVariant>) -> Vec<RawChoice> {
 #[zbus::interface(name = "org.freedesktop.impl.portal.Access")]
 impl Portal {
     #[allow(clippy::too_many_arguments)]
+    #[zbus(out_args("response", "results"))]
     async fn access_dialog(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -83,7 +84,7 @@ impl Portal {
         subtitle: String,
         body: String,
         options: HashMap<String, OwnedVariant>,
-    ) -> Response {
+    ) -> (u32, Results) {
         let grant =
             string(&options, "grant_label").unwrap_or_else(|| t!("access.allow").into_owned());
         let deny = string(&options, "deny_label").unwrap_or_else(|| t!("access.deny").into_owned());

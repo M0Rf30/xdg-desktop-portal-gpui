@@ -40,7 +40,7 @@ use crate::{
     bridge::{Ui, unblock},
     desktop,
     dialog::{self, Cancel, Confirm, Reply},
-    request::{self, Response, Results},
+    request::{self, Results},
     theme::Theme,
     widgets::{self, Kind},
 };
@@ -91,13 +91,14 @@ impl Portal {
             .collect()
     }
 
+    #[zbus(out_args("response", "results"))]
     async fn notify_background(
         &self,
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
         name: String,
-    ) -> Response {
+    ) -> (u32, Results) {
         let ui = self.ui.clone();
         let work = async move {
             let icon = if app_id.is_empty() {

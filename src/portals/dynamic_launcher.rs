@@ -24,7 +24,7 @@ use crate::{
     desktop,
     dialog::{self, Cancel, Reply},
     input::{self, InputState},
-    request::{self, Response, Results},
+    request::{self, Results},
     theme::Theme,
     widgets::{self, Kind},
 };
@@ -106,6 +106,7 @@ fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
 #[zbus::interface(name = "org.freedesktop.impl.portal.DynamicLauncher")]
 impl Portal {
     #[allow(clippy::too_many_arguments)]
+    #[zbus(out_args("response", "results"))]
     async fn prepare_install(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -115,7 +116,7 @@ impl Portal {
         name: String,
         icon_v: OwnedVariant,
         options: HashMap<String, OwnedVariant>,
-    ) -> Response {
+    ) -> (u32, Results) {
         let launcher_type = options
             .get("launcher_type")
             .and_then(|v| u32::try_from(v.try_clone().ok()?).ok())

@@ -19,7 +19,7 @@ use crate::{
     bridge::Ui,
     desktop,
     dialog::{self, Cancel, Confirm, Reply},
-    request::{self, Response, Results},
+    request::{self, Results},
     theme::Theme,
     widgets::{self, Kind},
 };
@@ -180,6 +180,7 @@ fn results(grants: Vec<Grant>) -> Results {
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Usb")]
 impl Portal {
+    #[zbus(out_args("response", "results"))]
     async fn acquire_devices(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -188,7 +189,7 @@ impl Portal {
         app_id: String,
         devices: Vec<RequestedDevice>,
         _options: Dict,
-    ) -> Response {
+    ) -> (u32, Results) {
         let ui = self.ui.clone();
         let work = async move {
             let devices: Vec<Device> = devices.into_iter().map(Device::from_request).collect();

@@ -22,7 +22,7 @@ use crate::{
     desktop,
     dialog::{self, Cancel, Reply},
     input::{self, InputState},
-    request::{self, Response, Results},
+    request::{self, Results},
     theme::Theme,
     widgets::{self, Kind},
 };
@@ -139,6 +139,7 @@ pub(super) fn file_uri(path: &Path) -> String {
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Account")]
 impl Portal {
+    #[zbus(out_args("response", "results"))]
     async fn get_user_information(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -146,7 +147,7 @@ impl Portal {
         app_id: String,
         _window: String,
         options: HashMap<String, OwnedVariant>,
-    ) -> Response {
+    ) -> (u32, Results) {
         let reason = string(&options, "reason");
         let ui = self.ui.clone();
         let work = async move {

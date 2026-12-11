@@ -25,7 +25,7 @@ use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant};
 use crate::{
     bridge::{Ui, unblock},
     desktop,
-    request::{self, Response, Results},
+    request::{self, Results},
 };
 use dialog::{PrintDialog, Spec};
 use job::{Destination, FileFormat, Initial, Job};
@@ -281,6 +281,7 @@ fn write_output(path: &Path, fd: OwnedFd) -> io::Result<()> {
 #[zbus::interface(name = "org.freedesktop.impl.portal.Print")]
 impl Portal {
     #[allow(clippy::too_many_arguments)]
+    #[zbus(out_args("response", "results"))]
     async fn prepare_print(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -291,7 +292,7 @@ impl Portal {
         settings: Dict,
         page_setup: Dict,
         options: Dict,
-    ) -> Response {
+    ) -> (u32, Results) {
         let initial = Initial::new(&flatten(&settings), &flatten(&page_setup));
         let formats = file_formats(&options);
         let label = string(&options, "accept_label")
@@ -321,6 +322,7 @@ impl Portal {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[zbus(out_args("response", "results"))]
     async fn print(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -330,7 +332,7 @@ impl Portal {
         title: String,
         fd: zbus::OwnedFd,
         options: Dict,
-    ) -> Response {
+    ) -> (u32, Results) {
         let token = options
             .get("token")
             .and_then(|v| u32::try_from(v.try_clone().ok()?).ok());
