@@ -22,7 +22,7 @@ Mandara shell, and usable on any Wayland compositor for the parts that don't nee
 | Print | Printer dialog over CUPS (`lp`, `lpstat`, `lpoptions`), plus "Print to file" |
 | ScreenCast | Screen/window picker over niri's `org.gnome.Mutter.ScreenCast`, with restore tokens |
 | Screenshot | niri's `org.gnome.Shell.Screenshot`, with an interactive dialog (pointer, delay) and PickColor |
-| Settings | `org.freedesktop.appearance` from Mandara's theme or the config file, plus any extra namespaces |
+| Settings | `org.freedesktop.appearance` from Mandara's theme or the config file, Mandara's colours as `io.github.m0rf30.Palette`, fonts, text scale and cursor as `org.gnome.desktop.interface`, plus any extra namespaces |
 | Usb | Device permission dialog with read-only/read-write choice |
 | Wallpaper | Preview dialog; sets the desktop and lock screen through `mandara msg` |
 
@@ -67,6 +67,18 @@ window-rule {
 
 `$XDG_CONFIG_HOME/xdg-desktop-portal-gpui/config.toml`, reloaded when it changes. Every key is
 optional; see [`data/config.toml`](data/config.toml) for the commented example.
+
+While `follow-mandara` is on, the Settings portal also publishes, live, when Mandara's files change:
+
+- `io.github.m0rf30.Palette`: `bg`, `fg`, `panel`, `surface`, `surface-raised`, `titlebar`,
+  `border`, `accent`, `accent-fg`, `success`, `warning`, `error` (and `name`) as `#rrggbb` or
+  `#rrggbbaa` strings, from `~/.config/gtk-4.0/mandara-colors.css`.
+- `org.gnome.desktop.interface`: `text-scaling-factor`, `font-name`, `monospace-font-name` from
+  Mandara's `[typography]`, and `cursor-theme`, `cursor-size` from `[compositor.input.cursor]`
+  (falling back to `XCURSOR_THEME` / `XCURSOR_SIZE` of the portal's environment).
+
+Keys under `[settings."<namespace>"]` override these one by one; `follow-mandara = false` drops
+them.
 
 ## Development
 

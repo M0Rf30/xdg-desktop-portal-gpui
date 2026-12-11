@@ -3,7 +3,8 @@
 //! The user's file is `$XDG_CONFIG_HOME/xdg-desktop-portal-gpui/config.toml`. On top of it the
 //! appearance follows the Mandara shell (`$XDG_CONFIG_HOME/mandara`) while the file leaves a
 //! value unset, so switching Mandara between dark and light reaches every application through
-//! `org.freedesktop.appearance`.
+//! `org.freedesktop.appearance`; its palette, fonts, text scale and cursor are published as
+//! `io.github.m0rf30.Palette` and derived `org.gnome.desktop.interface` keys.
 //!
 //! Everything is combined into one immutable [`Snapshot`]. A watcher thread reloads it when any
 //! source changes (debounced), keeps the last good user file when the new text does not parse,
@@ -23,6 +24,31 @@ use zbus::{Array, Connection, Dict, Signature, Variant};
 
 /// The only namespace the Settings portal documents.
 pub const APPEARANCE: &str = "org.freedesktop.appearance";
+
+/// Fonts, cursor and text scale, derived from Mandara's `config.toml`.
+pub const INTERFACE: &str = "org.gnome.desktop.interface";
+
+/// Mandara's colours as `#rrggbb[aa]` strings, for the applications that draw their own UI.
+pub const PALETTE: &str = "io.github.m0rf30.Palette";
+
+/// Palette key and the `@define-color` of Mandara's `mandara-colors.css` it comes from.
+const PALETTE_KEYS: [(&str, &str); 12] = [
+    ("bg", "window_bg_color"),
+    ("fg", "window_fg_color"),
+    ("panel", "sidebar_bg_color"),
+    ("surface", "card_bg_color"),
+    ("surface-raised", "popover_bg_color"),
+    ("titlebar", "headerbar_bg_color"),
+    ("border", "borders"),
+    ("accent", "accent_bg_color"),
+    ("accent-fg", "accent_fg_color"),
+    ("success", "success_color"),
+    ("warning", "warning_color"),
+    ("error", "error_color"),
+];
+
+/// Point size appended to the font names Mandara configures.
+const FONT_SIZE: u32 = 11;
 
 /// How long the sources must stay quiet before a reload: editors and Mandara write in bursts.
 const DEBOUNCE: Duration = Duration::from_millis(200);
@@ -385,11 +411,44 @@ struct Mandara {
     high_contrast: Option<bool>,
     reduce_motion: Option<bool>,
     accent: Option<[f64; 3]>,
+    /// `Palette` key -> `#rrggbb[aa]`, from `mandara-colors.css`.
+    palette: BTreeMap<&'static str, String>,
+    /// The quoted source named in the header comment of `mandara-colors.css`.
+    palette_name: Option<String>,
+    /// `[typography] scale`, 1.0 when unset; `None` without a readable `config.toml`.
+    text_scale: Option<f64>,
+    ui_font: Option<String>,
+    mono_font: Option<String>,
+    cursor_theme: Option<String>,
+    cursor_size: Option<i32>,
+}
+
+/// The values of Mandara's `config.toml` that matter here.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct MandaraConfig {
+    scheme: Option<u32>,
+    high_contrast: Option<bool>,
+    reduce_motion: Option<bool>,
+    text_scale: f64,
+    ui_font: Option<String>,
+    mono_font: Option<String>,
+    cursor_theme: Option<String>,
+    cursor_size: Option<i32>,
+}
+
+/// A non-empty string value of `table[key]`.
+fn text_of(table: Option<&toml::Table>, key: &str) -> Option<String> {
+    table?
+        .get(key)?
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 /// The values of Mandara's `config.toml` that matter here, or `None` when the text does not
 /// parse (it may be caught mid-write).
-fn parse_mandara_config(text: &str) -> Option<(Option<u32>, Option<bool>, Option<bool>)> {
+fn parse_mandara_config(text: &str) -> Option<MandaraConfig> {
     let table: toml::Table = text.parse().ok()?;
     let theme = table.get("theme").and_then(toml::Value::as_table);
     let scheme = match theme
@@ -408,7 +467,89 @@ fn parse_mandara_config(text: &str) -> Option<(Option<u32>, Option<bool>, Option
         .get("motion")
         .and_then(|m| m.get("reduce_motion"))
         .and_then(toml::Value::as_bool);
-    Some((scheme, high_contrast, reduce_motion))
+    let typography = table.get("typography").and_then(toml::Value::as_table);
+    let text_scale = typography
+        .and_then(|t| t.get("scale"))
+        .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or(1.0);
+    let cursor = table
+        .get("compositor")
+        .and_then(|c| c.get("input"))
+        .and_then(|i| i.get("cursor"))
+        .and_then(toml::Value::as_table);
+    Some(MandaraConfig {
+        scheme,
+        high_contrast,
+        reduce_motion,
+        text_scale,
+        ui_font: text_of(typography, "ui_font"),
+        mono_font: text_of(typography, "mono_font"),
+        cursor_theme: text_of(cursor, "theme"),
+        cursor_size: cursor
+            .and_then(|c| c.get("size"))
+            .and_then(toml::Value::as_integer)
+            .and_then(|n| i32::try_from(n).ok())
+            .filter(|n| *n > 0),
+    })
+}
+
+/// Every `@define-color name value;` of the text, in order.
+fn define_colors(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.split("@define-color").skip(1).filter_map(|rest| {
+        let (name, value) = rest
+            .split(';')
+            .next()?
+            .trim()
+            .split_once(char::is_whitespace)?;
+        Some((name, value.trim()))
+    })
+}
+
+/// `#rrggbb`, `#rrggbbaa` or `rgba(r, g, b, a)` (channels 0-255, alpha 0-1) as `#rrggbb[aa]`.
+/// A fully opaque `rgba` loses its alpha.
+fn css_color(value: &str) -> Option<String> {
+    if let Some(hex) = value.strip_prefix('#') {
+        return (matches!(hex.len(), 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| format!("#{}", hex.to_ascii_lowercase()));
+    }
+    let inner = value
+        .strip_prefix("rgba(")
+        .or_else(|| value.strip_prefix("rgb("))?
+        .strip_suffix(')')?;
+    let parts: Vec<f64> = inner
+        .split(',')
+        .map(|p| p.trim().parse().ok())
+        .collect::<Option<_>>()?;
+    let byte = |v: f64| v.round().clamp(0.0, 255.0) as u8;
+    match parts[..] {
+        [r, g, b] => Some(format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b))),
+        [r, g, b, a] => {
+            let (r, g, b, a) = (byte(r), byte(g), byte(b), byte(a.clamp(0.0, 1.0) * 255.0));
+            Some(if a == 255 {
+                format!("#{r:02x}{g:02x}{b:02x}")
+            } else {
+                format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The `Palette` entries of `mandara-colors.css`.
+fn palette_from_css(text: &str) -> BTreeMap<&'static str, String> {
+    let colors: BTreeMap<&str, &str> = define_colors(text).collect();
+    PALETTE_KEYS
+        .iter()
+        .filter_map(|(key, source)| Some((*key, css_color(colors.get(source)?)?)))
+        .collect()
+}
+
+/// The first quoted string of the header comment, e.g. `wallhaven-k81776 · Tonal Spot`.
+fn palette_name(text: &str) -> Option<String> {
+    let comment = text.trim_start().strip_prefix("/*")?.split("*/").next()?;
+    let name = comment.split('"').nth(1)?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// The accent from the GTK colours Mandara generates: `@define-color accent_color #rrggbb;`.
@@ -481,24 +622,82 @@ impl Paths {
                 mandara.scheme = None;
                 mandara.high_contrast = None;
                 mandara.reduce_motion = None;
+                mandara.text_scale = None;
+                mandara.ui_font = None;
+                mandara.mono_font = None;
+                mandara.cursor_theme = None;
+                mandara.cursor_size = None;
             }
             Ok(Some(text)) => {
-                if let Some((scheme, high_contrast, reduce_motion)) = parse_mandara_config(&text) {
-                    mandara.scheme = scheme;
-                    mandara.high_contrast = high_contrast;
-                    mandara.reduce_motion = reduce_motion;
+                if let Some(config) = parse_mandara_config(&text) {
+                    mandara.scheme = config.scheme;
+                    mandara.high_contrast = config.high_contrast;
+                    mandara.reduce_motion = config.reduce_motion;
+                    mandara.text_scale = Some(config.text_scale);
+                    mandara.ui_font = config.ui_font;
+                    mandara.mono_font = config.mono_font;
+                    mandara.cursor_theme = config.cursor_theme;
+                    mandara.cursor_size = config.cursor_size;
                 }
             }
             Err(_) => {}
         }
+        mandara.cursor_theme = mandara
+            .cursor_theme
+            .take()
+            .or_else(|| env_text("XCURSOR_THEME"));
+        mandara.cursor_size = mandara
+            .cursor_size
+            .take()
+            .or_else(|| env_text("XCURSOR_SIZE")?.parse().ok().filter(|n| *n > 0));
         let css = read(&self.mandara_css).ok().flatten();
         let kdl = read(&self.mandara_kdl).ok().flatten();
+        match css.as_deref() {
+            Some(css) => {
+                mandara.palette = palette_from_css(css);
+                mandara.palette_name = palette_name(css);
+            }
+            None => {
+                mandara.palette.clear();
+                mandara.palette_name = None;
+            }
+        }
         mandara.accent = css
             .as_deref()
             .and_then(accent_from_css)
             .or_else(|| kdl.as_deref().and_then(accent_from_kdl));
         mandara
     }
+}
+
+/// A non-empty environment variable of the portal process.
+fn env_text(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+/// The `org.gnome.desktop.interface` keys derived from Mandara.
+fn interface_of(mandara: &Mandara) -> BTreeMap<String, Variant<'static>> {
+    let mut keys = BTreeMap::new();
+    let mut put = |key: &str, value: Variant<'static>| keys.insert(key.to_owned(), value);
+    if let Some(scale) = mandara.text_scale {
+        put("text-scaling-factor", Variant::from(scale));
+    }
+    if let Some(font) = &mandara.ui_font {
+        put("font-name", Variant::from(format!("{font} {FONT_SIZE}")));
+    }
+    if let Some(font) = &mandara.mono_font {
+        put(
+            "monospace-font-name",
+            Variant::from(format!("{font} {FONT_SIZE}")),
+        );
+    }
+    if let Some(theme) = &mandara.cursor_theme {
+        put("cursor-theme", Variant::from(theme.clone()));
+    }
+    if let Some(size) = mandara.cursor_size {
+        put("cursor-size", Variant::from(size));
+    }
+    keys
 }
 
 /// The file's text, or `None` when it does not exist.
@@ -530,7 +729,31 @@ fn compose(user: &UserConfig, mandara: &Mandara) -> Snapshot {
     };
     let [r, g, b] = user.accent.or(accent).unwrap_or([-1.0; 3]);
 
-    let mut settings = user.extra.clone();
+    // Derived namespaces first; the user's `[settings]` win per key.
+    let mut settings = Namespaces::new();
+    if user.follow_mandara {
+        let interface = interface_of(mandara);
+        if !interface.is_empty() {
+            settings.insert(INTERFACE.to_owned(), interface);
+        }
+        if !mandara.palette.is_empty() {
+            let mut palette: BTreeMap<String, Variant<'static>> = mandara
+                .palette
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), Variant::from(value.clone())))
+                .collect();
+            if let Some(name) = &mandara.palette_name {
+                palette.insert("name".to_owned(), Variant::from(name.clone()));
+            }
+            settings.insert(PALETTE.to_owned(), palette);
+        }
+    }
+    for (namespace, keys) in &user.extra {
+        settings
+            .entry(namespace.clone())
+            .or_default()
+            .extend(keys.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
     settings.insert(
         APPEARANCE.to_owned(),
         BTreeMap::from([
@@ -780,6 +1003,7 @@ mod tests {
             high_contrast: Some(true),
             reduce_motion: Some(false),
             accent: Some([1.0, 0.0, 0.0]),
+            ..Mandara::default()
         };
         let appearance = |s: &Snapshot, key: &str| s.settings[APPEARANCE][key].clone();
 
@@ -840,24 +1064,130 @@ mod tests {
     #[test]
     fn reads_mandara_state() {
         let config = "[theme]\nmode = \"light\"\n[theme.adjustments]\nhigh_contrast = true\n[motion]\nreduce_motion = true\n";
+        let parsed = parse_mandara_config(config).unwrap();
         assert_eq!(
-            parse_mandara_config(config),
-            Some((Some(2), Some(true), Some(true)))
+            (parsed.scheme, parsed.high_contrast, parsed.reduce_motion),
+            (Some(2), Some(true), Some(true))
         );
+        let auto = parse_mandara_config("[theme]\nmode = \"auto\"\n").unwrap();
         assert_eq!(
-            parse_mandara_config("[theme]\nmode = \"auto\"\n"),
-            Some((None, None, None))
+            (auto.scheme, auto.high_contrast, auto.reduce_motion),
+            (None, None, None)
         );
         assert_eq!(parse_mandara_config("[theme\n"), None);
-        assert_eq!(
-            parse_mandara_config("[motion]\nreduce_motion = true\n"),
-            Some((None, None, Some(true)))
-        );
+        let motion = parse_mandara_config("[motion]\nreduce_motion = true\n").unwrap();
+        assert_eq!(motion.reduce_motion, Some(true));
 
         let css = "@define-color accent_bg_color #111111;\n@define-color accent_color #d8bafb;\n";
         assert_eq!(accent_from_css(css), hex_color("#d8bafb"));
         let kdl = "focus-ring {\n  active-gradient from=\"#d8bafb\" to=\"#fcb3f4\" angle=45\n}";
         assert_eq!(accent_from_kdl(kdl), hex_color("d8bafb"));
         assert_eq!(hex_color("#fff"), None);
+    }
+
+    const CSS: &str = "/* Generated by Mandara from \"wallhaven-k81776 · Tonal Spot\" */
+@define-color window_bg_color #111318;
+@define-color window_fg_color #E2E2E9;
+@define-color sidebar_bg_color rgba(30, 32, 38, 0.5);
+@define-color card_bg_color #1E2026;
+@define-color accent_bg_color #D8BAFB;
+@define-color accent_color #d8bafb;
+@define-color borders rgba(255, 255, 255, 1);
+@define-color unrelated #123456;
+";
+
+    #[test]
+    fn parses_the_palette_and_converts_rgba() {
+        let palette = palette_from_css(CSS);
+        assert_eq!(palette["bg"], "#111318");
+        assert_eq!(palette["fg"], "#e2e2e9");
+        assert_eq!(palette["panel"], "#1e202680");
+        assert_eq!(palette["border"], "#ffffff");
+        assert_eq!(palette["accent"], "#d8bafb");
+        assert!(!palette.contains_key("error"));
+        assert_eq!(
+            palette_name(CSS).as_deref(),
+            Some("wallhaven-k81776 · Tonal Spot")
+        );
+        assert_eq!(css_color("rgba(1, 2, 3, 0)").as_deref(), Some("#01020300"));
+        assert_eq!(css_color("rgb(1, 2, 3)").as_deref(), Some("#010203"));
+        assert_eq!(css_color("red"), None);
+        assert_eq!(css_color("#12345"), None);
+    }
+
+    fn themed() -> Mandara {
+        let config = parse_mandara_config(
+            "[typography]\nscale = 1.25\nui_font = \"Inter\"\nmono_font = \"\"\n\
+             [compositor.input.cursor]\ntheme = \"Bibata\"\nsize = 32\n",
+        )
+        .unwrap();
+        Mandara {
+            palette: palette_from_css(CSS),
+            palette_name: palette_name(CSS),
+            text_scale: Some(config.text_scale),
+            ui_font: config.ui_font,
+            mono_font: config.mono_font,
+            cursor_theme: config.cursor_theme,
+            cursor_size: config.cursor_size,
+            ..Mandara::default()
+        }
+    }
+
+    #[test]
+    fn publishes_the_palette_and_derived_interface_keys() {
+        let snapshot = compose(&UserConfig::default(), &themed());
+        let interface = &snapshot.settings[INTERFACE];
+        assert_eq!(interface["text-scaling-factor"], Variant::from(1.25f64));
+        assert_eq!(interface["font-name"], Variant::from("Inter 11".to_owned()));
+        assert!(!interface.contains_key("monospace-font-name"));
+        assert_eq!(
+            interface["cursor-theme"],
+            Variant::from("Bibata".to_owned())
+        );
+        assert_eq!(interface["cursor-size"], Variant::from(32i32));
+        let palette = &snapshot.settings[PALETTE];
+        assert_eq!(palette["bg"], Variant::from("#111318".to_owned()));
+        assert_eq!(
+            palette["name"],
+            Variant::from("wallhaven-k81776 · Tonal Spot".to_owned())
+        );
+    }
+
+    #[test]
+    fn user_settings_override_derived_keys_one_by_one() {
+        let user = parse_user(
+            "[settings.\"io.github.m0rf30.Palette\"]\nbg = \"#000000\"\n\
+             [settings.\"org.gnome.desktop.interface\"]\nfont-name = \"Cantarell 10\"\n",
+        )
+        .unwrap();
+        let snapshot = compose(&user, &themed());
+        assert_eq!(
+            snapshot.settings[PALETTE]["bg"],
+            Variant::from("#000000".to_owned())
+        );
+        assert_eq!(
+            snapshot.settings[PALETTE]["fg"],
+            Variant::from("#e2e2e9".to_owned())
+        );
+        let interface = &snapshot.settings[INTERFACE];
+        assert_eq!(
+            interface["font-name"],
+            Variant::from("Cantarell 10".to_owned())
+        );
+        assert_eq!(interface["cursor-size"], Variant::from(32i32));
+    }
+
+    #[test]
+    fn not_following_mandara_publishes_no_palette_or_derived_keys() {
+        let user = parse_user(
+            "[appearance]\nfollow-mandara = false\n\
+             [settings.\"org.gnome.desktop.interface\"]\ncursor-size = 48\n",
+        )
+        .unwrap();
+        let snapshot = compose(&user, &themed());
+        assert!(!snapshot.settings.contains_key(PALETTE));
+        let interface = &snapshot.settings[INTERFACE];
+        assert_eq!(interface.len(), 1);
+        assert_eq!(interface["cursor-size"], Variant::from(48i32));
     }
 }
