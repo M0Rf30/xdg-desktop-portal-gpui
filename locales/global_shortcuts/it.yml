@@ -17,3 +17,24 @@ global_shortcuts:
   cancel: Annulla
   bind: Associa
   save: Salva
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Maiusc
+    super: Super
+    return: Invio
+    backspace: Backspace
+    delete: Canc
+    escape: Esc
+    tab: Tab
+    space: Spazio
+    up: Su
+    down: Giù
+    left: Sinistra
+    right: Destra
+    home: Inizio
+    end: Fine
+    page_up: Pag su
+    page_down: Pag giù
+    insert: Ins
+    print: Stamp

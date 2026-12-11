@@ -40,3 +40,5 @@ file_chooser:
   replace_many_detail: "In “%{folder}” ci sono già: %{names}"
   replace: "Sostituisci"
   keep_both: "Mantieni entrambi"
+  decimal_point: ","
+  modified_format: "%{day}/%{month}/%{year} %{hour}:%{minute}"

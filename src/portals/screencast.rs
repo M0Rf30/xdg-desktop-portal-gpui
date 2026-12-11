@@ -1053,7 +1053,7 @@ pub(super) async fn decide(ui: &Ui, connection: &Connection, ask: Ask) -> Option
     };
     let options = if ask.devices != 0 && types == 0 {
         // A row more for the clipboard.
-        let height = if ask.clipboard { 376.0 } else { 320.0 };
+        let height = if ask.clipboard { 344.0 } else { 288.0 };
         dialog::Options::new(
             rust_i18n::t!("remote_desktop.window_title").into_owned(),
             480.0,
@@ -1403,7 +1403,10 @@ fn consent_row(index: usize, allowed: bool, label: &str, detail: &str, t: &Theme
         .cursor_pointer()
         .child(widgets::checkbox(("device-box", index), allowed, t))
         .child(
+            // Bounded so a long detail (the clipboard's, in Italian) wraps inside the dialog.
             div()
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .child(

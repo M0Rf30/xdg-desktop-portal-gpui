@@ -195,8 +195,12 @@ fn digits(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
     run
 }
 
-/// `1.5 MB` with decimal units, as file managers show.
+/// `1.5 MB` with decimal units, as file managers show; `1,5 MB` in Italian.
 pub fn format_size(bytes: u64) -> String {
+    format_size_in(bytes, &rust_i18n::locale())
+}
+
+fn format_size_in(bytes: u64, locale: &str) -> String {
     const UNITS: [&str; 5] = ["kB", "MB", "GB", "TB", "PB"];
     if bytes < 1000 {
         return format!("{bytes} B");
@@ -208,13 +212,14 @@ pub fn format_size(bytes: u64) -> String {
         unit += 1;
     }
     if value < 10.0 {
-        format!("{value:.1} {}", UNITS[unit])
+        let point = rust_i18n::t!("file_chooser.decimal_point", locale = locale);
+        format!("{value:.1} {}", UNITS[unit]).replacen('.', &point, 1)
     } else {
         format!("{value:.0} {}", UNITS[unit])
     }
 }
 
-/// `2026-12-11 14:03` in the local time zone.
+/// `2026-12-11 14:03` (`11/12/2026 14:03` in Italian) in the local time zone.
 pub fn format_modified(seconds: i64) -> String {
     // SAFETY: localtime_r only writes the `tm` it is given and reads the time it is handed.
     let tm = unsafe {
@@ -226,16 +231,29 @@ pub fn format_modified(seconds: i64) -> String {
         tm
     };
     format_fields(
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
+        [
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+        ],
+        &rust_i18n::locale(),
     )
 }
 
-fn format_fields(year: i32, month: i32, day: i32, hour: i32, minute: i32) -> String {
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+/// Year, month, day, hour and minute in the order and with the separators of `locale`.
+fn format_fields([year, month, day, hour, minute]: [i32; 5], locale: &str) -> String {
+    rust_i18n::t!(
+        "file_chooser.modified_format",
+        locale = locale,
+        year = format!("{year:04}"),
+        month = format!("{month:02}"),
+        day = format!("{day:02}"),
+        hour = format!("{hour:02}"),
+        minute = format!("{minute:02}")
+    )
+    .into_owned()
 }
 
 /// Whether `dir` can be written to by this process.
@@ -307,17 +325,19 @@ mod tests {
 
     #[test]
     fn sizes_use_decimal_units() {
-        assert_eq!(format_size(0), "0 B");
-        assert_eq!(format_size(999), "999 B");
-        assert_eq!(format_size(1000), "1.0 kB");
-        assert_eq!(format_size(1_536_000), "1.5 MB");
-        assert_eq!(format_size(25_000_000_000), "25 GB");
-        assert_eq!(format_size(u64::MAX), "18447 PB");
+        assert_eq!(format_size_in(0, "en"), "0 B");
+        assert_eq!(format_size_in(999, "en"), "999 B");
+        assert_eq!(format_size_in(1000, "en"), "1.0 kB");
+        assert_eq!(format_size_in(1_536_000, "en"), "1.5 MB");
+        assert_eq!(format_size_in(1_536_000, "it"), "1,5 MB");
+        assert_eq!(format_size_in(25_000_000_000, "it"), "25 GB");
+        assert_eq!(format_size_in(u64::MAX, "en"), "18447 PB");
     }
 
     #[test]
-    fn times_are_zero_padded() {
-        assert_eq!(format_fields(2026, 3, 4, 5, 6), "2026-03-04 05:06");
+    fn times_are_zero_padded_in_the_language_order() {
+        assert_eq!(format_fields([2026, 3, 4, 5, 6], "en"), "2026-03-04 05:06");
+        assert_eq!(format_fields([2026, 3, 4, 5, 6], "it"), "04/03/2026 05:06");
     }
 
     #[test]

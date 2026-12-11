@@ -99,7 +99,7 @@ impl Shortcut {
         let mut properties = Dict::new();
         properties.insert("description".into(), text(&self.description));
         if let (true, Some(trigger)) = (self.bound, &self.trigger) {
-            properties.insert("trigger_description".into(), text(&trigger.niri()));
+            properties.insert("trigger_description".into(), text(&trigger.label()));
         }
         (self.id.clone(), properties)
     }
@@ -921,7 +921,7 @@ impl Render for Binder {
                     rust_i18n::t!("global_shortcuts.press_keys").into_owned(),
                     t.accent_text,
                 ),
-                (Some(trigger), false) => (trigger.niri(), t.fg),
+                (Some(trigger), false) => (trigger.label(), t.fg),
                 (None, false) => (
                     rust_i18n::t!("global_shortcuts.not_set").into_owned(),
                     t.muted,
@@ -1056,10 +1056,11 @@ impl Render for Binder {
                         .items_start()
                         .gap_2()
                         .child(widgets::icon("warning", 14.0, t.warning))
-                        .child(widgets::note(
+                        // Without a width bound the note runs past the dialog instead of wrapping.
+                        .child(div().flex_1().min_w_0().child(widgets::note(
                             rust_i18n::t!("global_shortcuts.missing_include").into_owned(),
                             &t,
-                        )),
+                        ))),
                 )
                 .child(
                     div()

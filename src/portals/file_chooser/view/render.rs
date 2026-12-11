@@ -563,7 +563,9 @@ impl Chooser {
             )
             .into_any_element(),
         };
+        // uniform_list sizes its items to their content; the columns line up only at full width.
         widgets::row(("file", row), selected, &t)
+            .w_full()
             .child(icon)
             .child(
                 div()

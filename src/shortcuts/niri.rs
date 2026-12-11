@@ -95,7 +95,8 @@ impl Niri {
 /// The line to add to niri's config when it does not include the bind file yet.
 pub fn missing_include(file: &Path) -> Option<String> {
     let config = kdl::niri_config();
-    (!kdl::includes_file(&config, file)).then(|| kdl::include_line(file))
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    (!kdl::includes_file(&config, file)).then(|| kdl::include_line(file, home.as_deref()))
 }
 
 /// This binary's path, which the binds run. `current_exe` appends " (deleted)" after a

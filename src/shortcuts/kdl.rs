@@ -62,9 +62,14 @@ pub fn render(binds: &[Bind], exe: &Path, mode: Mode) -> String {
     out
 }
 
-/// The line the user adds to their niri config to load `file`.
-pub fn include_line(file: &Path) -> String {
-    format!("include optional=true {}", quote(&file.to_string_lossy()))
+/// The line the user adds to their niri config to load `file`. A file under `home` is
+/// written `~/…`, which niri expands, so the line stays short enough to read in the dialog.
+pub fn include_line(file: &Path, home: Option<&Path>) -> String {
+    let path = match home.and_then(|home| file.strip_prefix(home).ok()) {
+        Some(rest) => format!("~/{}", rest.to_string_lossy()),
+        None => file.to_string_lossy().into_owned(),
+    };
+    format!("include optional=true {}", quote(&path))
 }
 
 // Reading niri's config
@@ -440,8 +445,28 @@ mod tests {
     #[test]
     fn the_include_line_quotes_the_path() {
         assert_eq!(
-            include_line(Path::new("/home/me/.config/x/niri-shortcuts.kdl")),
-            "include optional=true \"/home/me/.config/x/niri-shortcuts.kdl\""
+            include_line(
+                Path::new("/srv/x/niri-shortcuts.kdl"),
+                Some(Path::new("/home/me"))
+            ),
+            "include optional=true \"/srv/x/niri-shortcuts.kdl\""
+        );
+    }
+
+    #[test]
+    fn the_include_line_writes_a_file_under_home_with_a_tilde() {
+        let line = include_line(
+            Path::new("/home/me/.config/x/niri-shortcuts.kdl"),
+            Some(Path::new("/home/me")),
+        );
+        assert_eq!(
+            line,
+            "include optional=true \"~/.config/x/niri-shortcuts.kdl\""
+        );
+        // The pasted line parses back to the same include.
+        assert_eq!(
+            paths(&line),
+            vec!["~/.config/x/niri-shortcuts.kdl".to_string()]
         );
     }
 

@@ -177,6 +177,30 @@ fn canonical_key(name: &str) -> String {
     name.to_owned()
 }
 
+/// The locale key (under `global_shortcuts.keys`) of a canonical key name whose label is
+/// written differently on keyboards in other languages (Invio, Canc, Pag su in Italian).
+fn key_label(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "Return" => "return",
+        "BackSpace" => "backspace",
+        "Delete" => "delete",
+        "Escape" => "escape",
+        "Tab" => "tab",
+        "space" => "space",
+        "Up" => "up",
+        "Down" => "down",
+        "Left" => "left",
+        "Right" => "right",
+        "Home" => "home",
+        "End" => "end",
+        "Page_Up" => "page_up",
+        "Page_Down" => "page_down",
+        "Insert" => "insert",
+        "Print" => "print",
+        _ => return None,
+    })
+}
+
 fn modifier(name: &str, into: &mut Modifiers) -> bool {
     match name.to_ascii_lowercase().as_str() {
         "ctrl" | "control" => into.ctrl = true,
@@ -259,7 +283,31 @@ impl Trigger {
         out
     }
 
-    /// The niri spelling, which is also what the dialogs show: `Ctrl+Shift+A`, `Super+Return`.
+    /// What the dialogs and `trigger_description` show, in the UI language: `Ctrl+Shift+A`,
+    /// or `Ctrl+Maiusc+A` in Italian.
+    pub fn label(&self) -> String {
+        self.label_in(&rust_i18n::locale())
+    }
+
+    fn label_in(&self, locale: &str) -> String {
+        let mut out = String::new();
+        for name in self.modifier_names(["ctrl", "alt", "shift", "super"]) {
+            let key = format!("global_shortcuts.keys.{name}");
+            out.push_str(&rust_i18n::t!(&key, locale = locale));
+            out.push('+');
+        }
+        match key_label(&self.key) {
+            Some(name) => {
+                let key = format!("global_shortcuts.keys.{name}");
+                out.push_str(&rust_i18n::t!(&key, locale = locale));
+            }
+            None if self.key.len() == 1 => out.push_str(&self.key.to_ascii_uppercase()),
+            None => out.push_str(&self.key),
+        }
+        out
+    }
+
+    /// The niri spelling, which the bind file uses: `Ctrl+Shift+A`, `Super+Return`.
     pub fn niri(&self) -> String {
         let mut out = String::new();
         for name in self.modifier_names(["Ctrl", "Alt", "Shift", "Super"]) {
@@ -290,6 +338,17 @@ mod tests {
         assert_eq!(parse("CTRL+ALT+Delete").niri(), "Ctrl+Alt+Delete");
         assert_eq!(parse("LOGO+Return").niri(), "Super+Return");
         assert_eq!(parse("F5").niri(), "F5");
+    }
+
+    #[test]
+    fn labels_use_the_keyboard_names_of_the_language() {
+        assert_eq!(parse("CTRL+SHIFT+a").label_in("en"), "Ctrl+Shift+A");
+        assert_eq!(parse("CTRL+SHIFT+a").label_in("it"), "Ctrl+Maiusc+A");
+        assert_eq!(parse("LOGO+Return").label_in("it"), "Super+Invio");
+        assert_eq!(parse("ALT+Page_Down").label_in("en"), "Alt+Page Down");
+        assert_eq!(parse("F5").label_in("it"), "F5");
+        // Keys without a translated name keep their keysym name.
+        assert_eq!(parse("XF86AudioPlay").label_in("it"), "XF86AudioPlay");
     }
 
     #[test]
