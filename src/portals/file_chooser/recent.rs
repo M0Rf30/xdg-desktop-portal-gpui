@@ -183,49 +183,46 @@ fn uri_path(uri: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-/// Starts reading the recent files on a thread of its own: the ones that still exist and
-/// that `app_id` may see, newest first, as entries named by their full path, each with
-/// when it was used and the folder it is in. Dropping the receiver stops the thread at
-/// the next batch.
+/// Reads the recent files into `tx`, blocking until they are all sent; run it on a background
+/// executor. These are the ones that still exist and that `app_id` may see, newest first, as
+/// entries named by their full path, each with when it was used and the folder it is in. A
+/// dropped receiver stops it at the next batch.
 pub fn read(
     file: PathBuf,
     app_id: String,
     want: Want,
     db: Arc<MimeDb>,
     home: PathBuf,
-) -> mpsc::UnboundedReceiver<Chunk> {
-    let (tx, rx) = mpsc::unbounded();
-    std::thread::spawn(move || {
-        let mut bookmarks = std::fs::read_to_string(&file)
-            .map(|text| parse(&text))
-            .unwrap_or_default();
-        bookmarks.retain(|b| b.visible_to(&app_id));
-        bookmarks.sort_by_key(|b| std::cmp::Reverse(b.modified.max(b.visited)));
-        let mut batch = Vec::with_capacity(BATCH);
-        let mut listed = 0;
-        for bookmark in bookmarks {
-            if listed == LISTED {
-                break;
-            }
-            let Some(entry) = entry(&bookmark, want, &db, &home) else {
-                continue;
-            };
-            listed += 1;
-            batch.push(entry);
-            if batch.len() == BATCH
-                && tx
-                    .unbounded_send(Chunk::Entries(std::mem::take(&mut batch)))
-                    .is_err()
-            {
-                return;
-            }
+    tx: mpsc::UnboundedSender<Chunk>,
+) {
+    let mut bookmarks = std::fs::read_to_string(&file)
+        .map(|text| parse(&text))
+        .unwrap_or_default();
+    bookmarks.retain(|b| b.visible_to(&app_id));
+    bookmarks.sort_by_key(|b| std::cmp::Reverse(b.modified.max(b.visited)));
+    let mut batch = Vec::with_capacity(BATCH);
+    let mut listed = 0;
+    for bookmark in bookmarks {
+        if listed == LISTED {
+            break;
         }
-        if !batch.is_empty() {
-            let _ = tx.unbounded_send(Chunk::Entries(batch));
+        let Some(entry) = entry(&bookmark, want, &db, &home) else {
+            continue;
+        };
+        listed += 1;
+        batch.push(entry);
+        if batch.len() == BATCH
+            && tx
+                .unbounded_send(Chunk::Entries(std::mem::take(&mut batch)))
+                .is_err()
+        {
+            return;
         }
-        let _ = tx.unbounded_send(Chunk::Done);
-    });
-    rx
+    }
+    if !batch.is_empty() {
+        let _ = tx.unbounded_send(Chunk::Entries(batch));
+    }
+    let _ = tx.unbounded_send(Chunk::Done);
 }
 
 fn entry(bookmark: &Bookmark, want: Want, db: &MimeDb, home: &Path) -> Option<Entry> {
@@ -662,7 +659,8 @@ mod tests {
             dirs_only: false,
             sniff_content: false,
         };
-        let mut rx = read(file, "app".into(), want, Arc::new(db), dir.clone());
+        let (tx, mut rx) = mpsc::unbounded();
+        read(file, "app".into(), want, Arc::new(db), dir.clone(), tx);
         let mut entries = Vec::new();
         while let Some(chunk) = futures::executor::block_on(futures::StreamExt::next(&mut rx)) {
             match chunk {

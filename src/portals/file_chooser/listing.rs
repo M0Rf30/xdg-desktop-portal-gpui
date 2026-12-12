@@ -71,42 +71,39 @@ pub struct Want {
     pub sniff_content: bool,
 }
 
-/// Starts reading `dir`. Dropping the receiver stops the thread at the next batch.
-pub fn read(dir: PathBuf, want: Want, db: Arc<MimeDb>) -> mpsc::UnboundedReceiver<Chunk> {
-    let (tx, rx) = mpsc::unbounded();
-    std::thread::spawn(move || {
-        let reader = match std::fs::read_dir(&dir) {
-            Ok(reader) => reader,
-            Err(e) => {
-                let _ = tx.unbounded_send(Chunk::Failed(describe(&e)));
-                return;
-            }
-        };
-        // Names the folder asks to hide, one per line, as GLib honours.
-        let hidden: HashSet<String> = std::fs::read_to_string(dir.join(".hidden"))
-            .unwrap_or_default()
-            .lines()
-            .map(str::to_owned)
-            .collect();
-        let mut batch = Vec::with_capacity(BATCH);
-        for item in reader.flatten() {
-            if let Some(entry) = entry(&item, &hidden, want, &db) {
-                batch.push(entry);
-            }
-            if batch.len() == BATCH
-                && tx
-                    .unbounded_send(Chunk::Entries(std::mem::take(&mut batch)))
-                    .is_err()
-            {
-                return;
-            }
+/// Reads `dir` into `tx`, blocking until it is all sent; run it on a background executor.
+/// A dropped receiver stops it at the next batch.
+pub fn read(dir: PathBuf, want: Want, db: Arc<MimeDb>, tx: mpsc::UnboundedSender<Chunk>) {
+    let reader = match std::fs::read_dir(&dir) {
+        Ok(reader) => reader,
+        Err(e) => {
+            let _ = tx.unbounded_send(Chunk::Failed(describe(&e)));
+            return;
         }
-        if !batch.is_empty() {
-            let _ = tx.unbounded_send(Chunk::Entries(batch));
+    };
+    // Names the folder asks to hide, one per line, as GLib honours.
+    let hidden: HashSet<String> = std::fs::read_to_string(dir.join(".hidden"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let mut batch = Vec::with_capacity(BATCH);
+    for item in reader.flatten() {
+        if let Some(entry) = entry(&item, &hidden, want, &db) {
+            batch.push(entry);
         }
-        let _ = tx.unbounded_send(Chunk::Done);
-    });
-    rx
+        if batch.len() == BATCH
+            && tx
+                .unbounded_send(Chunk::Entries(std::mem::take(&mut batch)))
+                .is_err()
+        {
+            return;
+        }
+    }
+    if !batch.is_empty() {
+        let _ = tx.unbounded_send(Chunk::Entries(batch));
+    }
+    let _ = tx.unbounded_send(Chunk::Done);
 }
 
 /// A readable reason for a failed read, without the OS error number.
@@ -376,7 +373,8 @@ mod tests {
             dirs_only: false,
             sniff_content: true,
         };
-        let mut rx = read(dir.clone(), want, db.clone());
+        let (tx, mut rx) = mpsc::unbounded();
+        read(dir.clone(), want, db.clone(), tx);
         let mut entries = Vec::new();
         while let Some(chunk) = futures::executor::block_on(futures::StreamExt::next(&mut rx)) {
             match chunk {
@@ -410,7 +408,8 @@ mod tests {
             dirs_only: true,
             sniff_content: false,
         };
-        let mut rx = read(dir.clone(), folders, db);
+        let (tx, mut rx) = mpsc::unbounded();
+        read(dir.clone(), folders, db, tx);
         let mut only = Vec::new();
         while let Some(Chunk::Entries(batch)) =
             futures::executor::block_on(futures::StreamExt::next(&mut rx))
@@ -429,7 +428,8 @@ mod tests {
             dirs_only: false,
             sniff_content: false,
         };
-        let mut rx = read(PathBuf::from("/nonexistent-xdpg"), want, db);
+        let (tx, mut rx) = mpsc::unbounded();
+        read(PathBuf::from("/nonexistent-xdpg"), want, db, tx);
         match futures::executor::block_on(futures::StreamExt::next(&mut rx)) {
             Some(Chunk::Failed(reason)) => assert_eq!(reason, "No such file or directory"),
             _ => panic!("expected a failure"),

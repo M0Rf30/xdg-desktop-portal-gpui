@@ -15,7 +15,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
+use futures::{
+    StreamExt,
+    channel::mpsc::{self, UnboundedSender},
+};
 use gpui::{
     App, Context, Entity, FocusHandle, KeyBinding, Modifiers, RenderImage, ScrollStrategy,
     SharedString, Subscription, Task, UniformListScrollHandle, Window, actions,
@@ -32,7 +35,6 @@ use super::{
     thumbnails::{self, Request},
 };
 use crate::{
-    bridge::unblock,
     dialog::Reply,
     input::{self, InputState, TextChanged},
 };
@@ -331,7 +333,8 @@ impl Chooser {
         }
         self.clear_list();
         let want = self.want();
-        self.read_from(listing::read(dir, want, self.db.clone()), cx);
+        let db = self.db.clone();
+        self.read_from(move |tx| listing::read(dir, want, db, tx), cx);
     }
 
     /// Shows the recently used files, the latest first.
@@ -342,14 +345,9 @@ impl Chooser {
             (self.sort, self.ascending) = (SortKey::Modified, false);
         }
         self.clear_list();
-        let chunks = recent::read(
-            self.recent_file.clone(),
-            self.app_id.clone(),
-            self.want(),
-            self.db.clone(),
-            self.home.clone(),
-        );
-        self.read_from(chunks, cx);
+        let (file, app_id, want) = (self.recent_file.clone(), self.app_id.clone(), self.want());
+        let (db, home) = (self.db.clone(), self.home.clone());
+        self.read_from(move |tx| recent::read(file, app_id, want, db, home, tx), cx);
     }
 
     fn want(&self) -> Want {
@@ -375,9 +373,17 @@ impl Chooser {
         self.new_folder = None;
     }
 
-    /// Fills the list from `chunks`; dropping the task stops the thread reading.
-    fn read_from(&mut self, mut chunks: UnboundedReceiver<Chunk>, cx: &mut Context<Self>) {
+    /// Fills the list with what `read` sends, which runs on the background executor; dropping
+    /// the task stops the reading.
+    fn read_from(
+        &mut self,
+        read: impl FnOnce(UnboundedSender<Chunk>) + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let (tx, mut chunks) = mpsc::unbounded();
+        let reading = cx.background_executor().spawn(async move { read(tx) });
         self._reading = Some(cx.spawn(async move |this, cx| {
+            let _reading = reading;
             while let Some(chunk) = chunks.next().await {
                 if this.update(cx, |this, cx| this.receive(chunk, cx)).is_err() {
                     break;
@@ -706,7 +712,10 @@ impl Chooser {
         let folder = paths::completion_folder(&self.dir, &typed, &self.home);
         let dirs_only = self.spec.mode.picks_folders();
         self._completing = Some(cx.spawn(async move |this, cx| {
-            let names = unblock(move || folder_names(&folder)).await;
+            let names = cx
+                .background_executor()
+                .spawn(async move { folder_names(&folder) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 // The text may have moved on while the folder was read.
                 if this.editing_location && input::text(&this.location, cx) == typed {
@@ -1139,7 +1148,10 @@ impl Chooser {
                 let mime = entry.mime.clone();
                 cx.spawn_in(window, async move |this, cx| {
                     let (path, mtime) = key.clone();
-                    let png = unblock(move || thumbnails::fetch(&root, &path, mtime, &mime)).await;
+                    let png = cx
+                        .background_executor()
+                        .spawn(async move { thumbnails::fetch(&root, &path, mtime, &mime) })
+                        .await;
                     let _ = this.update_in(cx, |this, window, cx| {
                         let loaded = png.and_then(|bytes| {
                             let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)
@@ -1262,15 +1274,8 @@ mod tests {
         };
         let (reply, answer) = Reply::detached();
         let (chooser, cx) = cx.add_window_view(|window, cx| Chooser::new(setup, reply, window, cx));
-        // The folder is read on a thread of its own.
-        cx.executor().allow_parking();
-        for _ in 0..200 {
-            cx.run_until_parked();
-            if chooser.read_with(cx, |c, _| !c.loading) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        // The folder is read on the background executor, which the test drives.
+        cx.run_until_parked();
         (chooser, answer, cx)
     }
 
@@ -1419,17 +1424,6 @@ mod tests {
             [folder.0.join("a (1).txt"), folder.0.join("new.txt")]
         );
     }
-    /// Runs the executor until the list has been read again, for a thread that fills it.
-    fn wait_loaded(chooser: &Entity<Chooser>, cx: &mut VisualTestContext) {
-        for _ in 0..200 {
-            cx.run_until_parked();
-            if chooser.read_with(cx, |c, _| !c.loading) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
     #[gpui::test]
     fn the_recent_place_lists_recent_files_through_the_filter_and_answers_with_their_folder(
         cx: &mut TestAppContext,
@@ -1467,7 +1461,7 @@ mod tests {
             cx,
         );
         chooser.update(cx, |c, cx| c.show_recent(cx));
-        wait_loaded(&chooser, cx);
+        cx.run_until_parked();
         // Only what exists, and what the filter lets through.
         assert_eq!(labels(&chooser, cx), ["a.txt"]);
         cx.simulate_keystrokes("down enter");
