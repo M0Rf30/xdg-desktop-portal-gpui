@@ -41,3 +41,7 @@ print:
   colour: "Cor"
   black_white: "Preto e branco"
   paused_note: "Esta impressora está pausada. O trabalho aguarda até ela ser retomada."
+  scale: "Escala"
+  quality_draft: "Rascunho"
+  quality_normal: "Normal"
+  quality_high: "Alta"

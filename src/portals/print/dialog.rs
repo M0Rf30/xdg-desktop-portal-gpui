@@ -1,4 +1,5 @@
-//! The print dialog: destination, copies, pages, paper, orientation, two-sided and colour.
+//! The print dialog: destination, copies, pages, paper, orientation, scale, two-sided,
+//! colour and the printer's own options (quality, resolution, media type, tray, output bin).
 //!
 //! Printers come from CUPS; what each one can do is asked for the first time it is
 //! selected, so opening the dialog does not wait for slow network printers. A "Print to
@@ -10,16 +11,16 @@ use std::{
 };
 
 use gpui::{
-    Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    div, prelude::FluentBuilder, px,
+    Context, Div, ElementId, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, Subscription, Window, div, prelude::FluentBuilder, px,
 };
 
 use super::{
-    cups::{self, Caps, Duplex, Listing, Media, Printer, Problem, State},
+    cups::{self, Caps, Choice, Duplex, Listing, Media, Printer, Problem, State},
     job::{
         Destination, FILE_PRINTER, FileFormat, Initial, Job, Margins, Orientation, PagesMode,
-        PaperHint, format_ranges, parse_ranges,
+        PaperHint, Selected, format_ranges, format_scale, parse_ranges, parse_scale,
     },
 };
 use crate::{
@@ -160,6 +161,7 @@ pub struct PrintDialog {
     copies: Entity<InputState>,
     ranges: Entity<InputState>,
     path: Entity<InputState>,
+    scale: Entity<InputState>,
     collate: bool,
     pages: PagesMode,
     orientation: Orientation,
@@ -171,6 +173,11 @@ pub struct PrintDialog {
     format: FileFormat,
     file_formats: Vec<FileFormat>,
     paper_open: bool,
+    /// The printer option whose list is open.
+    choice_open: Option<usize>,
+    /// What the user (or the app) picked for the printer's own options, by option name. A
+    /// pick counts only while the selected printer advertises it.
+    picked: std::collections::BTreeMap<String, String>,
     margins: Margins,
     extra: std::collections::BTreeMap<String, String>,
 
@@ -234,7 +241,8 @@ impl PrintDialog {
         let copies = input::new_state_with(&initial.copies.to_string(), cx);
         let ranges = input::new_state_with(&ranges_text, cx);
         let path = input::new_state_with(&path_text, cx);
-        let subscriptions = [&copies, &ranges, &path]
+        let scale = input::new_state_with(&format_scale(initial.scale), cx);
+        let subscriptions = [&copies, &ranges, &path, &scale]
             .into_iter()
             .map(|state| cx.subscribe(state, |_, _, _: &TextChanged, cx| cx.notify()))
             .collect();
@@ -257,6 +265,7 @@ impl PrintDialog {
             copies,
             ranges,
             path,
+            scale,
             collate: initial.collate,
             pages,
             orientation: initial.orientation,
@@ -266,6 +275,8 @@ impl PrintDialog {
             format,
             file_formats,
             paper_open: false,
+            choice_open: None,
+            picked: initial.options,
             margins: initial.margins,
             extra: initial.extra,
             paper_scroll: ScrollHandle::new(),
@@ -301,6 +312,7 @@ impl PrintDialog {
     fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         self.selected = Some(index);
         self.paper_open = false;
+        self.choice_open = None;
         self.load_caps(cx);
         cx.notify();
     }
@@ -359,6 +371,29 @@ impl PrintDialog {
             .map(|cc| (cc, self.color.unwrap_or(cc.default_color)))
     }
 
+    /// The printer's own options and the value each is set to.
+    fn choices(&self) -> Vec<(&Choice, usize)> {
+        self.printer_caps()
+            .map(|caps| {
+                caps.options
+                    .iter()
+                    .map(|choice| {
+                        let value = self
+                            .picked
+                            .get(&choice.name)
+                            .and_then(|v| choice.position(v))
+                            .unwrap_or(choice.default);
+                        (choice, value)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn scale_value(&self, cx: &gpui::App) -> Option<f64> {
+        parse_scale(&input::text(&self.scale, cx))
+    }
+
     fn copies_value(&self, cx: &gpui::App) -> Option<u32> {
         input::text(&self.copies, cx)
             .trim()
@@ -399,6 +434,8 @@ impl PrintDialog {
             color: self.color.unwrap_or(true),
             color_option: None,
             margins: self.margins,
+            scale: self.scale_value(cx)?,
+            options: Vec::new(),
             extra: self.extra.clone(),
         };
         match entry {
@@ -424,6 +461,17 @@ impl PrintDialog {
                     .filter(|c| !c.media.is_empty())
                     .map(|_| job.media.value.clone());
                 job.duplex = self.duplex_support();
+                job.options = self
+                    .choices()
+                    .into_iter()
+                    .map(|(choice, value)| Selected {
+                        name: choice.name.clone(),
+                        value: choice.values[value].clone(),
+                        role: choice.role,
+                        is_default: value == choice.default,
+                    })
+                    .collect();
+
                 if let Some((cc, color)) = self.color_support() {
                     job.color = color;
                     job.color_option = if color { &cc.color } else { &cc.mono }
@@ -431,6 +479,10 @@ impl PrintDialog {
                         .map(|value| (cc.option.clone(), value));
                 }
             }
+        }
+        // The printer's own limits beat the margins the app held from an earlier setup.
+        if let Some(upright) = job.media.margins {
+            job.margins = upright.oriented(job.orientation);
         }
         Some(job)
     }
@@ -458,6 +510,18 @@ impl PrintDialog {
             });
         }
         self.paper_open = false;
+        cx.notify();
+    }
+
+    fn choose_option(&mut self, option: usize, value: usize, cx: &mut Context<Self>) {
+        let picked = self
+            .choices()
+            .get(option)
+            .and_then(|(choice, _)| Some((choice.name.clone(), choice.values.get(value)?.clone())));
+        if let Some((name, value)) = picked {
+            self.picked.insert(name, value);
+        }
+        self.choice_open = None;
         cx.notify();
     }
 
@@ -528,6 +592,41 @@ fn line(label: impl Into<SharedString>, control: impl IntoElement, t: &Theme) ->
                 .gap_2()
                 .child(control),
         )
+}
+
+/// The closed face of a drop-down: the current choice, an optional detail and a chevron.
+fn dropdown(
+    id: impl Into<ElementId>,
+    text: String,
+    detail: Option<String>,
+    open: bool,
+    t: &Theme,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .mirrored()
+        .flex_1()
+        .items_center()
+        .justify_between()
+        .h(px(32.0))
+        .px_3()
+        .rounded_md()
+        .bg(t.surface)
+        .border_1()
+        .border_color(if open { t.accent } else { t.border })
+        .cursor_pointer()
+        .child(
+            div()
+                .flex()
+                .mirrored()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(div().text_sm().text_color(t.fg).truncate().child(text))
+                .children(detail.map(|d| div().map(widgets::small).text_color(t.muted).child(d))),
+        )
+        .child(widgets::icon("print-chevron-down", 14.0, t.muted))
 }
 
 /// The frame around a text field, in the error colour while its text is invalid.
@@ -812,51 +911,25 @@ impl Render for PrintDialog {
         } else {
             Vec::new()
         };
-        let paper_select = div()
-            .id("paper-select")
-            .flex()
-            .mirrored()
-            .flex_1()
-            .items_center()
-            .justify_between()
-            .h(px(32.0))
-            .px_3()
-            .rounded_md()
-            .bg(t.surface)
-            .border_1()
-            .border_color(if self.paper_open { t.accent } else { t.border })
-            .cursor_pointer()
-            .child(
-                div()
-                    .flex()
-                    .mirrored()
-                    .items_center()
-                    .gap_2()
-                    .min_w_0()
-                    .child(
-                        div().text_sm().text_color(t.fg).truncate().child(
-                            current_media
-                                .as_ref()
-                                .map(|m| m.label.clone())
-                                .unwrap_or_default(),
-                        ),
-                    )
-                    .children(
-                        current_media
-                            .as_ref()
-                            .and_then(size_label)
-                            .map(|s| div().map(widgets::small).text_color(t.muted).child(s)),
-                    ),
-            )
-            .child(widgets::icon("print-chevron-down", 14.0, t.muted))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.paper_open = !this.paper_open;
-                if this.paper_open {
-                    let index = this.media_index();
-                    this.paper_scroll.scroll_to_item(index);
-                }
-                cx.notify();
-            }));
+        let paper_select = dropdown(
+            "paper-select",
+            current_media
+                .as_ref()
+                .map(|m| m.label.clone())
+                .unwrap_or_default(),
+            current_media.as_ref().and_then(size_label),
+            self.paper_open,
+            &t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.paper_open = !this.paper_open;
+            this.choice_open = None;
+            if this.paper_open {
+                let index = this.media_index();
+                this.paper_scroll.scroll_to_item(index);
+            }
+            cx.notify();
+        }));
         let paper_list = widgets::list_box(&t)
             .id("paper-list")
             .flex()
@@ -907,6 +980,21 @@ impl Render for PrintDialog {
             .child(line(
                 rust_i18n::t!("print.orientation").into_owned(),
                 orientation,
+                &t,
+            ))
+            .child(line(
+                rust_i18n::t!("print.scale").into_owned(),
+                div()
+                    .flex()
+                    .mirrored()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        input_box(self.scale_value(cx).is_none(), &t)
+                            .w(px(72.0))
+                            .child(input::field("print-scale", &self.scale, "100", &t)),
+                    )
+                    .child(div().text_sm().text_color(t.muted).child("%")),
                 &t,
             ));
         if loading {
@@ -961,6 +1049,46 @@ impl Render for PrintDialog {
                 ),
                 &t,
             ));
+        }
+        for (i, (choice, value)) in self.choices().into_iter().enumerate() {
+            let open = self.choice_open == Some(i);
+            options = options.child(line(
+                choice.label.clone(),
+                dropdown(
+                    ("choice", i),
+                    choice.value_label(&choice.values[value]),
+                    None,
+                    open,
+                    &t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.choice_open = if this.choice_open == Some(i) {
+                        None
+                    } else {
+                        Some(i)
+                    };
+                    this.paper_open = false;
+                    cx.notify();
+                })),
+                &t,
+            ));
+            if open {
+                options = options.child(widgets::list_box(&t).flex().flex_col().px_1().children(
+                    choice.values.iter().enumerate().map(|(v, name)| {
+                        widgets::row(("choice-value", v), v == value, &t)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_sm()
+                                    .text_color(t.fg)
+                                    .child(choice.value_label(name)),
+                            )
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.choose_option(i, v, cx)),
+                            )
+                    }),
+                ));
+            }
         }
         let paused =
             matches!(self.selected_entry(), Some(Entry::Printer(p)) if p.state == State::Paused);

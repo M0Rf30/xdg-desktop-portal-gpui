@@ -41,3 +41,7 @@ print:
   colour: "カラー"
   black_white: "白黒"
   paused_note: "このプリンターは一時停止中です。再開されるまでジョブは待機します。"
+  scale: "拡大縮小"
+  quality_draft: "下書き"
+  quality_normal: "標準"
+  quality_high: "高画質"

@@ -41,3 +41,7 @@ print:
   colour: "Kolorea"
   black_white: "Zuri-beltza"
   paused_note: "Inprimagailu hau pausatuta dago. Lanak berrekin arte itxarongo du."
+  scale: "Eskala"
+  quality_draft: "Zirriborroa"
+  quality_normal: "Normala"
+  quality_high: "Altua"

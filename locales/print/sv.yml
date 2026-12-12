@@ -41,3 +41,7 @@ print:
   colour: "Färg"
   black_white: "Svartvitt"
   paused_note: "Den här skrivaren är pausad. Jobbet väntar tills den återupptas."
+  scale: "Skala"
+  quality_draft: "Utkast"
+  quality_normal: "Normal"
+  quality_high: "Hög"

@@ -41,3 +41,7 @@ print:
   colour: "Color"
   black_white: "Negre e blanc"
   paused_note: "Aquesta imprimenta es en pausa. Lo trabalh espèra que reprenga."
+  scale: "Escala"
+  quality_draft: "Borrolhon"
+  quality_normal: "Normala"
+  quality_high: "Nauta"

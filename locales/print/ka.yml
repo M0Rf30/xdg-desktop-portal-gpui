@@ -41,3 +41,7 @@ print:
   colour: "ფერი"
   black_white: "შავ-თეთრი"
   paused_note: "ეს პრინტერი შეჩერებულია. დავალება განახლებამდე დაელოდება."
+  scale: "მასშტაბი"
+  quality_draft: "ესკიზი"
+  quality_normal: "ჩვეულებრივი"
+  quality_high: "მაღალი"

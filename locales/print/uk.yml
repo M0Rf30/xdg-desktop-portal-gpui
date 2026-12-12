@@ -41,3 +41,7 @@ print:
   colour: "Колір"
   black_white: "Чорно-білий"
   paused_note: "Цей принтер призупинено. Завдання чекатиме на відновлення."
+  scale: "Масштаб"
+  quality_draft: "Чернетка"
+  quality_normal: "Звичайна"
+  quality_high: "Висока"

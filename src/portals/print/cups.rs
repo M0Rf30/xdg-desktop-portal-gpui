@@ -1,14 +1,29 @@
 //! CUPS through its command-line tools: which printers exist, what each one can do, and
 //! handing a document to `lp`.
 //!
-//! `LC_ALL=C` keeps the tools' output in the English form the parsers expect.
+//! `LC_ALL=C` keeps the tools' output in the English form the parsers expect. The one
+//! exception is `lpoptions -l`, whose layout does not depend on the locale: it is run in the
+//! user's own, so the printer's option names come back translated.
+//!
+//! A printer's capabilities come from `lpoptions -p <printer> -l`, which lists PPD options
+//! and IPP attributes alike as `Name/Label: a *b c`. The paper sizes, two-sided and colour
+//! modes get their own handling; the options a user commonly changes (quality, resolution,
+//! media type, tray, output bin) are kept as [`Choice`]s so the dialog can offer exactly the
+//! values the printer advertises. Only values that pass [`is_token`] are kept, since `lp -o`
+//! splits its option string on whitespace and treats `=`, quotes and backslashes specially.
+//! The hardware margins of each paper size come from the PPD the CUPS daemon serves for the
+//! queue, when it has one.
 
 use std::{
     collections::HashMap,
-    io,
-    os::fd::OwnedFd,
+    io::{self, BufRead, BufReader, Write},
+    os::{fd::OwnedFd, unix::net::UnixStream},
+    path::PathBuf,
     process::{Command, Output, Stdio},
+    time::Duration,
 };
+
+use super::job::Margins;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -46,6 +61,14 @@ fn run(program: &str, args: &[&str]) -> io::Result<Output> {
     Command::new(program)
         .args(args)
         .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output()
+}
+
+/// Like [`run`], in the user's locale.
+fn run_localised(program: &str, args: &[&str]) -> io::Result<Output> {
+    Command::new(program)
+        .args(args)
         .stdin(Stdio::null())
         .output()
 }
@@ -181,6 +204,8 @@ pub struct Media {
     pub pwg: String,
     /// Width and height in millimetres, portrait (width first, the shorter side).
     pub size: Option<(f64, f64)>,
+    /// What the printer cannot reach at the paper's edges, portrait, when its PPD says.
+    pub margins: Option<Margins>,
 }
 
 /// `(PPD names, PWG name, label, width mm, height mm)`.
@@ -299,6 +324,7 @@ impl Media {
                 label,
                 pwg: value.into(),
                 size: Some(size),
+                margins: None,
             };
         }
         if let Some(s) = STANDARD
@@ -310,6 +336,7 @@ impl Media {
                 label: with_variant(s.2.to_string()),
                 pwg: s.1.into(),
                 size: Some(normalised(s.3, s.4)),
+                margins: None,
             };
         }
         match parse_dimensions(base) {
@@ -318,12 +345,14 @@ impl Media {
                 label: with_variant(base.to_string()),
                 pwg: format!("custom_{base}_{w:.0}x{h:.0}mm"),
                 size: Some((w, h)),
+                margins: None,
             },
             None => Self {
                 value: value.into(),
                 label: with_variant(base.to_string()),
                 pwg: value.into(),
                 size: None,
+                margins: None,
             },
         }
     }
@@ -392,6 +421,118 @@ pub struct ColorCaps {
     pub default_color: bool,
 }
 
+/// What an option of the printer is for. It orders the rows in the dialog and picks the GTK
+/// print setting that mirrors the choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Role {
+    Quality,
+    Resolution,
+    MediaType,
+    Tray,
+    OutputBin,
+}
+
+impl Role {
+    fn of(option: &str) -> Option<Self> {
+        match option.to_lowercase().as_str() {
+            "cupsprintquality" | "print-quality" | "outputmode" | "quality" => Some(Self::Quality),
+            "resolution" | "printer-resolution" => Some(Self::Resolution),
+            "mediatype" | "media-type" => Some(Self::MediaType),
+            "inputslot" | "media-source" => Some(Self::Tray),
+            "outputbin" | "output-bin" => Some(Self::OutputBin),
+            _ => None,
+        }
+    }
+
+    /// The GTK print setting that carries the choice next to `cups-<option>`, and its value
+    /// for `choice`. A resolution is its dots per inch, as GTK stores it.
+    pub fn gtk_setting(self, choice: &str) -> Option<(&'static str, String)> {
+        match self {
+            Self::Quality => None,
+            Self::Resolution => {
+                let dpi = choice.split(|c: char| !c.is_ascii_digit()).next()?;
+                (!dpi.is_empty()).then(|| ("resolution", dpi.to_string()))
+            }
+            Self::MediaType => Some(("media-type", choice.to_string())),
+            Self::Tray => Some(("default-source", choice.to_string())),
+            Self::OutputBin => Some(("output-bin", choice.to_string())),
+        }
+    }
+}
+
+/// One of the printer's own options and the values it advertises for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice {
+    /// What `lp -o` takes as the option name.
+    pub name: String,
+    /// The printer's name for the option, translated when CUPS has a translation.
+    pub label: String,
+    pub role: Role,
+    /// The advertised values, at least two.
+    pub values: Vec<String>,
+    /// Index into `values` of the printer's own default.
+    pub default: usize,
+}
+
+impl Choice {
+    pub fn position(&self, value: &str) -> Option<usize> {
+        self.values.iter().position(|v| v == value)
+    }
+
+    /// A value as shown to the user. IPP `print-quality` carries enum numbers.
+    pub fn value_label(&self, value: &str) -> String {
+        if self.name == "print-quality" {
+            match value {
+                "3" => return rust_i18n::t!("print.quality_draft").into_owned(),
+                "4" => return rust_i18n::t!("print.quality_normal").into_owned(),
+                "5" => return rust_i18n::t!("print.quality_high").into_owned(),
+                _ => {}
+            }
+        }
+        humanise(value)
+    }
+}
+
+/// A keyword written for people: `PlainPaper` → `Plain Paper`, `600dpi` → `600 dpi`,
+/// `stationery-inkjet` → `Stationery inkjet`.
+fn humanise(keyword: &str) -> String {
+    if let Some(number) = keyword.strip_suffix("dpi")
+        && number.starts_with(|c: char| c.is_ascii_digit())
+    {
+        return format!("{number} dpi");
+    }
+    let mut out = String::with_capacity(keyword.len() + 2);
+    let mut previous: Option<char> = None;
+    for c in keyword.chars() {
+        if c == '-' || c == '_' {
+            if !out.ends_with(' ') {
+                out.push(' ');
+            }
+            previous = Some(' ');
+            continue;
+        }
+        let after_lower = previous.is_some_and(char::is_lowercase);
+        if after_lower && (c.is_uppercase() || c.is_ascii_digit()) {
+            out.push(' ');
+        }
+        out.push(c);
+        previous = Some(c);
+    }
+    let mut chars = out.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// Whether `text` can be an option name or value on an `lp -o` line unchanged.
+fn is_token(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+'))
+}
+
 /// What `lpoptions -l` says a printer can do.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Caps {
@@ -402,6 +543,8 @@ pub struct Caps {
     pub duplex: Option<Duplex>,
     /// Present when the printer offers both colour and monochrome.
     pub color: Option<ColorCaps>,
+    /// The printer's other options worth offering, in the order the dialog shows them.
+    pub options: Vec<Choice>,
 }
 
 impl Caps {
@@ -438,6 +581,7 @@ fn usually_letter() -> bool {
 /// One `lpoptions -l` line: `Name/Label: a *b c`.
 struct OptionLine<'a> {
     name: &'a str,
+    label: &'a str,
     values: Vec<&'a str>,
     default: Option<&'a str>,
 }
@@ -447,7 +591,8 @@ fn option_lines(output: &str) -> Vec<OptionLine<'_>> {
         .lines()
         .filter_map(|line| {
             let (key, rest) = line.split_once(':')?;
-            let name = key.split('/').next()?.trim();
+            let (name, label) = key.split_once('/').unwrap_or((key, ""));
+            let (name, label) = (name.trim(), label.trim());
             let mut default = None;
             let values = rest
                 .split_whitespace()
@@ -461,6 +606,7 @@ fn option_lines(output: &str) -> Vec<OptionLine<'_>> {
                 .collect();
             Some(OptionLine {
                 name,
+                label,
                 values,
                 default,
             })
@@ -474,6 +620,39 @@ fn classify_color(value: &str) -> Option<bool> {
         "gray" | "grey" | "kgray" | "grayscale" | "monochrome" | "mono" | "black" => Some(false),
         _ => None,
     }
+}
+
+/// The printer's own choice behind an option line, when it is one worth offering and every
+/// value is safe to pass to `lp`.
+fn choice(line: &OptionLine<'_>) -> Option<Choice> {
+    let role = Role::of(line.name).filter(|_| is_token(line.name))?;
+    let mut values: Vec<String> = Vec::new();
+    for value in &line.values {
+        if value.to_lowercase().starts_with("custom") || !is_token(value) {
+            continue;
+        }
+        if !values.iter().any(|v| v == value) {
+            values.push((*value).to_string());
+        }
+    }
+    if values.len() < 2 {
+        return None;
+    }
+    let default = line
+        .default
+        .and_then(|d| values.iter().position(|v| v == d))
+        .unwrap_or(0);
+    Some(Choice {
+        name: line.name.to_string(),
+        label: if line.label.is_empty() {
+            humanise(line.name)
+        } else {
+            line.label.to_string()
+        },
+        role,
+        values,
+        default,
+    })
 }
 
 pub fn parse_options(output: &str) -> Caps {
@@ -534,13 +713,141 @@ pub fn parse_options(output: &str) -> Caps {
             });
         }
     }
+
+    for line in &lines {
+        if let Some(choice) = choice(line)
+            && !caps.options.iter().any(|c| c.name == choice.name)
+        {
+            caps.options.push(choice);
+        }
+    }
+    // Stable, so options of one role keep the printer's order.
+    caps.options.sort_by_key(|c| c.role);
     caps
+}
+
+/// The hardware margins per paper size a PPD declares through `*PaperDimension` and
+/// `*ImageableArea` (PostScript points, origin bottom left), in millimetres.
+fn parse_ppd_margins(mut ppd: impl BufRead) -> HashMap<String, Margins> {
+    const POINT: f64 = 25.4 / 72.0;
+    let mut dimensions: HashMap<String, (f64, f64)> = HashMap::new();
+    let mut areas: HashMap<String, [f64; 4]> = HashMap::new();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match ppd.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let is_dimension = line.starts_with(b"*PaperDimension ");
+        if !is_dimension && !line.starts_with(b"*ImageableArea ") {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&line);
+        let Some((key, value)) = text.split_once(':') else {
+            continue;
+        };
+        let Some(name) = key.split_whitespace().nth(1) else {
+            continue;
+        };
+        let name = name.split('/').next().unwrap_or(name).to_string();
+        let numbers: Vec<f64> = value
+            .trim()
+            .trim_matches('"')
+            .split_whitespace()
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        match (is_dimension, numbers.as_slice()) {
+            (true, &[w, h]) => {
+                dimensions.insert(name, (w, h));
+            }
+            (false, &[llx, lly, urx, ury]) => {
+                areas.insert(name, [llx, lly, urx, ury]);
+            }
+            _ => {}
+        }
+    }
+    areas
+        .into_iter()
+        .filter_map(|(name, [llx, lly, urx, ury])| {
+            let (w, h) = *dimensions.get(&name)?;
+            let mm = |points: f64| (points * POINT).max(0.0);
+            Some((
+                name,
+                Margins {
+                    top: mm(h - ury),
+                    bottom: mm(lly),
+                    left: mm(llx),
+                    right: mm(w - urx),
+                },
+            ))
+        })
+        .collect()
+}
+
+/// The socket `cupsd` listens on: `CUPS_SERVER` when it names one, else the system's.
+fn cups_socket() -> PathBuf {
+    std::env::var_os("CUPS_SERVER")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| "/run/cups/cups.sock".into())
+}
+
+/// The hardware margins per paper size of the queue `name`, from the PPD the CUPS daemon
+/// serves for it. The PPD files on disk are readable by the `lp` group only, the daemon
+/// hands the same document to every local user. Empty when it cannot be fetched.
+fn fetch_margins(name: &str) -> HashMap<String, Margins> {
+    // Queue names are plain; anything else would need escaping in the request line.
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.@+".contains(&b))
+    {
+        return HashMap::new();
+    }
+    let fetch = || -> io::Result<HashMap<String, Margins>> {
+        let mut stream = UnixStream::connect(cups_socket())?;
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+        write!(
+            stream,
+            "GET /printers/{name}.ppd HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        )?;
+        let mut reader = BufReader::new(stream);
+        let mut status = String::new();
+        reader.read_line(&mut status)?;
+        if status.split_whitespace().nth(1) != Some("200") {
+            return Err(io::Error::other(format!("CUPS answered {}", status.trim())));
+        }
+        // The headers end at the first empty line.
+        loop {
+            let mut header = String::new();
+            if reader.read_line(&mut header)? == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            if header.trim().is_empty() {
+                break;
+            }
+        }
+        Ok(parse_ppd_margins(reader))
+    };
+    fetch().unwrap_or_else(|e| {
+        log::debug!("no PPD margins for {name}: {e}");
+        HashMap::new()
+    })
 }
 
 /// What the printer `name` can do; nothing special when it cannot be asked. Blocking.
 pub fn fetch_caps(name: &str) -> Caps {
-    match run("lpoptions", &["-p", name, "-l"]) {
-        Ok(out) if out.status.success() => parse_options(&stdout(&out)),
+    match run_localised("lpoptions", &["-p", name, "-l"]) {
+        Ok(out) if out.status.success() => {
+            let mut caps = parse_options(&stdout(&out));
+            let margins = fetch_margins(name);
+            for media in &mut caps.media {
+                media.margins = margins.get(&media.value).copied();
+            }
+            caps
+        }
         Ok(out) => {
             log::warn!(
                 "lpoptions -p {name} -l failed: {}",
@@ -707,6 +1014,169 @@ ColorModel/Color: *Gray
         assert_eq!(caps.duplex, None);
         assert_eq!(caps.color, None);
         assert_eq!(parse_options("garbage\n"), Caps::default());
+    }
+
+    /// What `lpoptions -p Office_Laser -l` prints for a PPD queue.
+    const PPD_OPTIONS: &str = "\
+PageSize/Media Size: Letter Legal *A4 Custom.WIDTHxHEIGHT
+InputSlot/Media Source: *Auto Tray1 Tray2 Manual
+MediaType/Media Type: *Plain Thick Recycled PhotoGlossy
+OutputBin/Output Bin: *Upper Rear
+Resolution/Output Resolution: 300dpi *600dpi 1200dpi 600x1200dpi
+cupsPrintQuality/Quality: Draft *Normal High
+Duplex/2-Sided Printing: *None DuplexNoTumble DuplexTumble
+ColorModel/Color Model: Gray *RGB
+Collate/Collate: True *False
+";
+
+    #[test]
+    fn printer_options_become_choices() {
+        let caps = parse_options(PPD_OPTIONS);
+        let found: Vec<(&str, Role, usize)> = caps
+            .options
+            .iter()
+            .map(|c| (c.name.as_str(), c.role, c.default))
+            .collect();
+        // Ordered by role; the options the dialog handles itself or ignores are not there.
+        assert_eq!(
+            found,
+            [
+                ("cupsPrintQuality", Role::Quality, 1),
+                ("Resolution", Role::Resolution, 1),
+                ("MediaType", Role::MediaType, 0),
+                ("InputSlot", Role::Tray, 0),
+                ("OutputBin", Role::OutputBin, 0),
+            ]
+        );
+        let tray = &caps.options[3];
+        assert_eq!(tray.label, "Media Source");
+        assert_eq!(tray.values, ["Auto", "Tray1", "Tray2", "Manual"]);
+        assert_eq!(tray.position("Tray2"), Some(2));
+        assert_eq!(tray.position("Tray9"), None);
+        assert_eq!(caps.media.len(), 3);
+        assert_eq!(caps.duplex, Some(Duplex::Simplex));
+    }
+
+    #[test]
+    fn ipp_queue_options_become_choices() {
+        let caps = parse_options(
+            "\
+PageSize/Media Size: *iso_a4_210x297mm
+media-type/Media Type: *stationery stationery-inkjet photographic-glossy
+media-source/Media Source: *auto tray-1 manual
+print-quality/Print Quality: 3 *4 5
+printer-resolution/Printer Resolution: 300dpi *600dpi
+",
+        );
+        let names: Vec<&str> = caps.options.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "print-quality",
+                "printer-resolution",
+                "media-type",
+                "media-source"
+            ]
+        );
+        let quality = &caps.options[0];
+        assert_eq!((quality.values.len(), quality.default), (3, 1));
+        assert_eq!(caps.options[1].values, ["300dpi", "600dpi"]);
+    }
+
+    #[test]
+    fn unsafe_or_pointless_options_are_not_offered() {
+        let caps = parse_options(
+            "\
+InputSlot/Media Source: *Auto Tray1 Tray2,Duplex=Yes \"evil\" a\\b
+MediaType/Media Type: *Plain
+OutputBin/Output Bin: *Upper Upper Custom.Bin
+Resolution/Resolution: *Cust\u{e9}
+",
+        );
+        // "Tray2,Duplex=Yes" and the quoted values would split or add `lp` options.
+        assert_eq!(caps.options.len(), 1);
+        assert_eq!(caps.options[0].name, "InputSlot");
+        assert_eq!(caps.options[0].values, ["Auto", "Tray1"]);
+        // Duplicates and custom sizes leave the bin with one value, so it is no choice.
+        assert!(!caps.options.iter().any(|c| c.name == "OutputBin"));
+        assert!(!is_token("a b"));
+        assert!(!is_token("x=y"));
+        assert!(!is_token(""));
+        assert!(is_token("600x600dpi"));
+        assert!(is_token("two-sided-long-edge"));
+    }
+
+    #[test]
+    fn option_values_read_well() {
+        assert_eq!(humanise("PlainPaper"), "Plain Paper");
+        assert_eq!(humanise("600dpi"), "600 dpi");
+        assert_eq!(humanise("600x1200dpi"), "600x1200 dpi");
+        assert_eq!(humanise("stationery-inkjet"), "Stationery inkjet");
+        assert_eq!(humanise("Tray1"), "Tray 1");
+        assert_eq!(humanise("auto"), "Auto");
+        assert_eq!(humanise("RGB"), "RGB");
+        let quality = &parse_options("print-quality/Print Quality: 3 *4 5\n").options[0];
+        assert_eq!(quality.value_label("3"), "Draft");
+        assert_eq!(quality.value_label("5"), "High");
+    }
+
+    #[test]
+    fn gtk_settings_mirror_the_choices() {
+        assert_eq!(
+            Role::Resolution.gtk_setting("600x1200dpi"),
+            Some(("resolution", "600".into()))
+        );
+        assert_eq!(Role::Resolution.gtk_setting("Best"), None);
+        assert_eq!(
+            Role::Tray.gtk_setting("Tray1"),
+            Some(("default-source", "Tray1".into()))
+        );
+        assert_eq!(Role::Quality.gtk_setting("High"), None);
+    }
+
+    #[test]
+    fn ppd_gives_the_hardware_margins_per_paper() {
+        let ppd = "\
+*PPD-Adobe: \"4.3\"
+*PageSize A4/A4: \"<</PageSize[595 842]>>setpagedevice\"
+*PaperDimension A4/A4: \"595 842\"
+*ImageableArea A4/A4: \"11.8 12.2 583.2 829.8\"
+*PaperDimension Letter/US Letter: \"612 792\"
+*ImageableArea Letter/US Letter: \"18 36 594 756\"
+*PaperDimension Orphan: \"100 100\"
+*ImageableArea Broken: \"1 2 3\"
+";
+        let margins = parse_ppd_margins(ppd.as_bytes());
+        let close = |a: f64, b: f64| (a - b).abs() < 0.01;
+        let a4 = margins["A4"];
+        assert!(close(a4.left, 4.16) && close(a4.bottom, 4.30));
+        assert!(close(a4.right, 4.16) && close(a4.top, 4.30));
+        let letter = margins["Letter"];
+        assert!(close(letter.left, 6.35) && close(letter.right, 6.35));
+        assert!(close(letter.bottom, 12.7) && close(letter.top, 12.7));
+        assert_eq!(margins.len(), 2);
+    }
+
+    /// Needs a running CUPS daemon: `XDPG_LIVE_PRINTER` names a queue with a PPD that has
+    /// a `Resolution` option. For a daemon of your own, point `CUPS_SERVER` at its socket and
+    /// `CUPS_SERVERROOT` at its configuration, so `lpoptions` finds the PPD.
+    /// Run with `cargo test --locked live_queue -- --ignored`.
+    #[test]
+    #[ignore = "needs a CUPS queue named by XDPG_LIVE_PRINTER"]
+    fn live_queue_offers_its_options_and_margins() {
+        let name = std::env::var("XDPG_LIVE_PRINTER").expect("XDPG_LIVE_PRINTER");
+        let caps = fetch_caps(&name);
+        assert!(!caps.media.is_empty(), "no paper sizes");
+        assert!(
+            caps.options.iter().any(|c| c.role == Role::Resolution),
+            "{:?}",
+            caps.options
+        );
+        let with_margins = caps.media.iter().filter(|m| m.margins.is_some()).count();
+        assert!(with_margins > 0, "no margins from the PPD");
+        for choice in &caps.options {
+            assert!(is_token(&choice.name) && choice.values.iter().all(|v| is_token(v)));
+        }
     }
 
     #[test]

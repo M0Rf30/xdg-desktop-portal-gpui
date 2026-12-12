@@ -41,3 +41,7 @@ print:
   colour: "Spalva"
   black_white: "Nespalvotai"
   paused_note: "Šis spausdintuvas pristabdytas. Užduotis lauks, kol jis bus atnaujintas."
+  scale: "Mastelis"
+  quality_draft: "Juodraštis"
+  quality_normal: "Įprasta"
+  quality_high: "Aukšta"

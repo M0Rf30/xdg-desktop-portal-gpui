@@ -41,3 +41,7 @@ print:
   colour: "रंगीन"
   black_white: "श्वेत-श्याम"
   paused_note: "यह प्रिंटर रोका गया है। कार्य तब तक प्रतीक्षा करेगा जब तक इसे फिर से शुरू नहीं किया जाता।"
+  scale: "स्केल"
+  quality_draft: "ड्राफ़्ट"
+  quality_normal: "सामान्य"
+  quality_high: "उच्च"

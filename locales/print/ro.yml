@@ -41,3 +41,7 @@ print:
   colour: "Culoare"
   black_white: "Alb-negru"
   paused_note: "Această imprimantă este în pauză. Lucrarea așteaptă până la reluare."
+  scale: "Scară"
+  quality_draft: "Schiță"
+  quality_normal: "Normală"
+  quality_high: "Înaltă"

@@ -41,3 +41,7 @@ print:
   colour: "Цвет"
   black_white: "Чёрно-белая"
   paused_note: "Этот принтер приостановлен. Задание ждёт возобновления работы принтера."
+  scale: "Масштаб"
+  quality_draft: "Черновик"
+  quality_normal: "Обычное"
+  quality_high: "Высокое"

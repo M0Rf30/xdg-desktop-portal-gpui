@@ -41,3 +41,7 @@ print:
   colour: "Szín"
   black_white: "Fekete-fehér"
   paused_note: "Ez a nyomtató szünetel. A feladat a folytatásig vár."
+  scale: "Nagyítás"
+  quality_draft: "Piszkozat"
+  quality_normal: "Normál"
+  quality_high: "Magas"

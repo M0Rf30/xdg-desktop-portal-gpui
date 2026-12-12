@@ -41,3 +41,7 @@ print:
   colour: "Barva"
   black_white: "Črno-belo"
   paused_note: "Ta tiskalnik je začasno ustavljen. Opravilo počaka, da se nadaljuje."
+  scale: "Merilo"
+  quality_draft: "Osnutek"
+  quality_normal: "Običajno"
+  quality_high: "Visoko"

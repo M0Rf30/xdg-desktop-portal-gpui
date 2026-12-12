@@ -41,3 +41,7 @@ print:
   colour: "Farba"
   black_white: "Čiernobielo"
   paused_note: "Táto tlačiareň je pozastavená. Úloha počká, kým nebude obnovená."
+  scale: "Mierka"
+  quality_draft: "Koncept"
+  quality_normal: "Normálna"
+  quality_high: "Vysoká"

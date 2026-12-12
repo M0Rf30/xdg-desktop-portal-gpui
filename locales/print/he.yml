@@ -41,3 +41,7 @@ print:
   colour: "צבע"
   black_white: "שחור־לבן"
   paused_note: "המדפסת הזאת מושהית. המשימה תמתין עד לחידוש הפעולה."
+  scale: "קנה מידה"
+  quality_draft: "טיוטה"
+  quality_normal: "רגיל"
+  quality_high: "גבוה"

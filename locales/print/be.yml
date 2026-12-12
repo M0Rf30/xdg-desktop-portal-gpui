@@ -41,3 +41,7 @@ print:
   colour: "Колер"
   black_white: "Чорна-белы"
   paused_note: "Гэты прынтар прыпынены. Заданне чакае, пакуль друк не будзе адноўлены."
+  scale: "Маштаб"
+  quality_draft: "Чарнавік"
+  quality_normal: "Звычайная"
+  quality_high: "Высокая"

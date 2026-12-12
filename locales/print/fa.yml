@@ -41,3 +41,7 @@ print:
   colour: "رنگی"
   black_white: "سیاه‌وسفید"
   paused_note: "این چاپگر مکث شده است. کار تا از سرگیری آن منتظر می‌ماند."
+  scale: "مقیاس"
+  quality_draft: "پیش‌نویس"
+  quality_normal: "عادی"
+  quality_high: "بالا"

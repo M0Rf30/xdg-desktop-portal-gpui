@@ -41,3 +41,7 @@ print:
   colour: "彩色"
   black_white: "黑白"
   paused_note: "此打印机已暂停。作业将等待到其恢复为止。"
+  scale: "缩放"
+  quality_draft: "草稿"
+  quality_normal: "普通"
+  quality_high: "高"

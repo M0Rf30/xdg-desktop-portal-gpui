@@ -41,3 +41,7 @@ print:
   colour: Colour
   black_white: Black and white
   paused_note: This printer is paused. The job waits until it is resumed.
+  scale: "Scale"
+  quality_draft: "Draft"
+  quality_normal: "Normal"
+  quality_high: "High"

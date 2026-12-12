@@ -1,12 +1,19 @@
 //! What the user asked to print and how it maps onto GTK-style print settings, the page
 //! setup, and `lp` arguments.
+//!
+//! The printer's own options travel as `cups-<option>` settings, the way GTK stores them, so
+//! an app that hands the settings back gets the same choices; the ones GTK has a key for
+//! (resolution, media type, tray, output bin) are mirrored there too. Only options that
+//! differ from the printer's default reach `lp -o`, and only with values the printer
+//! advertised. The `scale` setting is returned for the app to apply while it renders; it is
+//! never sent to CUPS, which would scale a second time.
 
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
 
-use super::cups::{Duplex, Media};
+use super::cups::{Duplex, Media, Role};
 
 /// The name GTK gives the printer that writes a file.
 pub const FILE_PRINTER: &str = "Print to File";
@@ -226,6 +233,66 @@ impl Default for Margins {
     }
 }
 
+impl Margins {
+    /// The margins of a page that is turned to `orientation`, from those of the same paper
+    /// held upright: turning it a quarter moves each edge to the next side.
+    pub fn oriented(self, orientation: Orientation) -> Self {
+        let Self {
+            top,
+            bottom,
+            left,
+            right,
+        } = self;
+        match orientation {
+            Orientation::Portrait => self,
+            Orientation::ReversePortrait => Self {
+                top: bottom,
+                bottom: top,
+                left: right,
+                right: left,
+            },
+            Orientation::Landscape => Self {
+                top: right,
+                bottom: left,
+                left: top,
+                right: bottom,
+            },
+            Orientation::ReverseLandscape => Self {
+                top: left,
+                bottom: right,
+                left: bottom,
+                right: top,
+            },
+        }
+    }
+}
+
+/// The smallest and largest `scale` setting, in percent.
+const SCALE_RANGE: std::ops::RangeInclusive<f64> = 1.0..=1000.0;
+
+/// The scale typed by the user, in percent. `None` when it is not a number in range.
+pub fn parse_scale(text: &str) -> Option<f64> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| SCALE_RANGE.contains(v))
+}
+
+/// A scale as typed: `100`, `87.5`.
+pub fn format_scale(scale: f64) -> String {
+    scale.to_string()
+}
+
+/// One of the printer's own options as the user left it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Selected {
+    pub name: String,
+    pub value: String,
+    pub role: Role,
+    /// Whether `value` is what the printer does anyway; such options are not sent to `lp`.
+    pub is_default: bool,
+}
+
 /// A finished print dialog: everything needed to produce the settings, the page setup
 /// and the `lp` command line.
 #[derive(Clone, Debug, PartialEq)]
@@ -246,6 +313,10 @@ pub struct Job {
     /// The option and value that select colour or monochrome on this printer.
     pub color_option: Option<(String, String)>,
     pub margins: Margins,
+    /// The page scale in percent, applied by the app.
+    pub scale: f64,
+    /// The printer's own options; empty for a file.
+    pub options: Vec<Selected>,
     /// Settings the dialog does not edit, handed back as received.
     pub extra: BTreeMap<String, String>,
 }
@@ -263,6 +334,11 @@ const OWN_KEYS: &[&str] = &[
     "paper-height",
     "duplex",
     "use-color",
+    "scale",
+    "resolution",
+    "media-type",
+    "default-source",
+    "output-bin",
     "output-uri",
     "output-file-format",
     "output-basename",
@@ -303,6 +379,13 @@ impl Job {
             self.duplex.unwrap_or(Duplex::Simplex).setting().into(),
         );
         put("use-color", self.color.to_string());
+        put("scale", format_scale(self.scale));
+        for option in &self.options {
+            put(&format!("cups-{}", option.name), option.value.clone());
+            if let Some((key, value)) = option.role.gtk_setting(&option.value) {
+                put(key, value);
+            }
+        }
         s
     }
 
@@ -338,6 +421,9 @@ impl Job {
         }
         if let Some((k, v)) = &self.color_option {
             option(k, v.clone());
+        }
+        for selected in self.options.iter().filter(|o| !o.is_default) {
+            option(&selected.name, selected.value.clone());
         }
         if self.pages == PagesMode::Ranges {
             let ranges = self
@@ -381,13 +467,16 @@ impl Job {
         {
             option("page-set", set.clone());
         }
+        // GTK's own quality setting yields to a quality the printer offered.
         let quality = match self.extra.get("quality").map(String::as_str) {
             Some("draft" | "low") => Some("3"),
             Some("normal") => Some("4"),
             Some("high") => Some("5"),
             _ => None,
         };
-        if let Some(q) = quality {
+        if let Some(q) = quality
+            && !self.options.iter().any(|o| o.name == "print-quality")
+        {
             option("print-quality", q.into());
         }
         Some(args)
@@ -491,6 +580,10 @@ pub struct Initial {
     pub duplex: Option<Duplex>,
     pub color: Option<bool>,
     pub margins: Margins,
+    pub scale: f64,
+    /// The printer options (`cups-<option>` settings) the app held, by option name. Whether the
+    /// printer offers them is the dialog's to check.
+    pub options: BTreeMap<String, String>,
     pub extra: BTreeMap<String, String>,
     pub file_format: Option<FileFormat>,
     pub file_path: Option<PathBuf>,
@@ -562,6 +655,11 @@ impl Initial {
             right: margin("MarginRight"),
         };
 
+        let options = settings
+            .iter()
+            .filter_map(|(k, v)| Some((k.strip_prefix("cups-")?.to_string(), v.clone())))
+            .collect();
+
         let extra = settings
             .iter()
             .filter(|(k, _)| {
@@ -581,6 +679,8 @@ impl Initial {
             duplex: get("duplex").and_then(Duplex::from_setting),
             color: get("use-color").map(|c| c == "true"),
             margins,
+            scale: get("scale").and_then(parse_scale).unwrap_or(100.0),
+            options,
             extra,
             file_format: get("output-file-format").and_then(FileFormat::parse),
             file_path: get("output-uri").and_then(uri_path),
@@ -618,7 +718,18 @@ mod tests {
             color: true,
             color_option: None,
             margins: Margins::default(),
+            scale: 100.0,
+            options: Vec::new(),
             extra: BTreeMap::new(),
+        }
+    }
+
+    fn selected(name: &str, value: &str, role: Role, is_default: bool) -> Selected {
+        Selected {
+            name: name.into(),
+            value: value.into(),
+            role,
+            is_default,
         }
     }
 
@@ -667,7 +778,8 @@ mod tests {
         j.orientation = Orientation::Landscape;
         j.duplex = Some(Duplex::Vertical);
         j.color = false;
-        j.extra = map(&[("scale", "100")]);
+        j.scale = 87.5;
+        j.extra = map(&[("number-up", "2")]);
         let s = j.settings();
         assert_eq!(s["printer"], "Office_Laser");
         assert_eq!(s["n-copies"], "3");
@@ -682,7 +794,8 @@ mod tests {
         );
         assert_eq!(s["duplex"], "vertical");
         assert_eq!(s["use-color"], "false");
-        assert_eq!(s["scale"], "100");
+        assert_eq!(s["scale"], "87.5");
+        assert_eq!(s["number-up"], "2");
 
         let mut all = job();
         all.pages = PagesMode::Current;
@@ -818,11 +931,114 @@ mod tests {
         assert_eq!(i.color, Some(false));
         assert_eq!(i.margins.top, 10.0);
         assert_eq!(i.margins.left, DEFAULT_MARGIN);
-        assert_eq!(i.extra, map(&[("scale", "90")]));
+        assert_eq!(i.scale, 90.0);
+        assert_eq!(i.options, map(&[("Duplex", "DuplexNoTumble")]));
+        assert!(i.extra.is_empty());
         let paper = i.paper.unwrap();
         assert_eq!(paper.size, Some((210.0, 297.0)));
         assert!(paper.matches(&a4()));
         assert!(!paper.matches(&Media::from_value("Letter")));
+    }
+
+    #[test]
+    fn printer_options_round_trip_through_settings() {
+        let mut j = job();
+        j.options = vec![
+            selected("Resolution", "600x600dpi", Role::Resolution, false),
+            selected("MediaType", "Plain", Role::MediaType, true),
+            selected("InputSlot", "Tray2", Role::Tray, false),
+            selected("OutputBin", "Rear", Role::OutputBin, true),
+            selected("cupsPrintQuality", "High", Role::Quality, true),
+        ];
+        let s = j.settings();
+        assert_eq!(s["cups-Resolution"], "600x600dpi");
+        assert_eq!(s["resolution"], "600");
+        assert_eq!(s["cups-MediaType"], "Plain");
+        assert_eq!(s["media-type"], "Plain");
+        assert_eq!(s["default-source"], "Tray2");
+        assert_eq!(s["output-bin"], "Rear");
+        assert_eq!(s["cups-cupsPrintQuality"], "High");
+        let again = Initial::new(&s, &BTreeMap::new());
+        assert_eq!(again.options["Resolution"], "600x600dpi");
+        assert_eq!(again.options["InputSlot"], "Tray2");
+        assert!(again.extra.is_empty());
+    }
+
+    #[test]
+    fn only_changed_printer_options_reach_lp() {
+        let mut j = job();
+        j.options = vec![
+            selected("Resolution", "1200dpi", Role::Resolution, false),
+            selected("MediaType", "Plain", Role::MediaType, true),
+            selected("InputSlot", "Tray2", Role::Tray, false),
+        ];
+        let args = j.lp_args("t").unwrap();
+        let options: Vec<&str> = args
+            .windows(2)
+            .filter(|w| w[0] == "-o")
+            .map(|w| w[1].as_str())
+            .collect();
+        assert_eq!(
+            options,
+            ["media=A4", "Resolution=1200dpi", "InputSlot=Tray2"]
+        );
+
+        // A quality the printer offers replaces GTK's own setting.
+        j.extra = map(&[("quality", "high")]);
+        let args = j.lp_args("t").unwrap();
+        assert!(args.contains(&"print-quality=5".to_string()));
+        j.options = vec![selected("print-quality", "3", Role::Quality, false)];
+        let args = j.lp_args("t").unwrap();
+        assert!(args.contains(&"print-quality=3".to_string()));
+        assert!(!args.contains(&"print-quality=5".to_string()));
+    }
+
+    #[test]
+    fn scale_must_be_a_percentage_in_range() {
+        assert_eq!(parse_scale(" 87.5 "), Some(87.5));
+        for bad in ["", "0", "0.5", "1001", "abc", "NaN", "inf", "-5"] {
+            assert_eq!(parse_scale(bad), None, "{bad:?}");
+        }
+        assert_eq!(format_scale(100.0), "100");
+        assert_eq!(
+            Initial::new(&map(&[("scale", "5000")]), &BTreeMap::new()).scale,
+            100.0
+        );
+    }
+
+    #[test]
+    fn margins_follow_the_orientation() {
+        let upright = Margins {
+            top: 1.0,
+            bottom: 2.0,
+            left: 3.0,
+            right: 4.0,
+        };
+        assert_eq!(upright.oriented(Orientation::Portrait), upright);
+        let landscape = upright.oriented(Orientation::Landscape);
+        assert_eq!(
+            (
+                landscape.top,
+                landscape.bottom,
+                landscape.left,
+                landscape.right
+            ),
+            (4.0, 3.0, 1.0, 2.0)
+        );
+        for o in [
+            Orientation::Landscape,
+            Orientation::ReversePortrait,
+            Orientation::ReverseLandscape,
+        ] {
+            // Turning back by the opposite orientation restores the upright margins.
+            let turned = upright.oriented(o);
+            let back = match o {
+                Orientation::Landscape => turned.oriented(Orientation::ReverseLandscape),
+                Orientation::ReverseLandscape => turned.oriented(Orientation::Landscape),
+                _ => turned.oriented(Orientation::ReversePortrait),
+            };
+            assert_eq!(back, upright, "{o:?}");
+        }
     }
 
     #[test]

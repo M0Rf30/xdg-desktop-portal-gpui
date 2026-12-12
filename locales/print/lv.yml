@@ -41,3 +41,7 @@ print:
   colour: "Krāsa"
   black_white: "Melnbalti"
   paused_note: "Šis printeris ir apturēts. Darbs gaidīs, līdz tas tiks atsākts."
+  scale: "Mērogs"
+  quality_draft: "Melnraksts"
+  quality_normal: "Parasta"
+  quality_high: "Augsta"

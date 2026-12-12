@@ -41,3 +41,7 @@ print:
   colour: "Warna"
   black_white: "Hitam putih"
   paused_note: "Printer ini dijeda. Pekerjaan menunggu hingga dilanjutkan."
+  scale: "Skala"
+  quality_draft: "Draf"
+  quality_normal: "Normal"
+  quality_high: "Tinggi"

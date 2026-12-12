@@ -41,3 +41,7 @@ print:
   colour: "Χρώμα"
   black_white: "Ασπρόμαυρο"
   paused_note: "Αυτός ο εκτυπωτής είναι σε παύση. Η εργασία περιμένει μέχρι να συνεχιστεί."
+  scale: "Κλίμακα"
+  quality_draft: "Πρόχειρη"
+  quality_normal: "Κανονική"
+  quality_high: "Υψηλή"

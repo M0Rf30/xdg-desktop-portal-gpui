@@ -41,3 +41,7 @@ print:
   colour: "컬러"
   black_white: "흑백"
   paused_note: "이 프린터는 일시 중지되었습니다. 다시 시작할 때까지 작업이 대기합니다."
+  scale: "배율"
+  quality_draft: "초안"
+  quality_normal: "보통"
+  quality_high: "높음"

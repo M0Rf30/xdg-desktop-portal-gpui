@@ -41,3 +41,7 @@ print:
   colour: "Farve"
   black_white: "Sort/hvid"
   paused_note: "Denne printer er sat på pause. Jobbet venter, til den genoptages."
+  scale: "Skala"
+  quality_draft: "Kladde"
+  quality_normal: "Normal"
+  quality_high: "Høj"

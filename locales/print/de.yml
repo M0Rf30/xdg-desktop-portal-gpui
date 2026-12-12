@@ -41,3 +41,7 @@ print:
   colour: "Farbe"
   black_white: "Schwarzweiß"
   paused_note: "Dieser Drucker ist angehalten. Der Auftrag wartet, bis er fortgesetzt wird."
+  scale: "Skalierung"
+  quality_draft: "Entwurf"
+  quality_normal: "Normal"
+  quality_high: "Hoch"

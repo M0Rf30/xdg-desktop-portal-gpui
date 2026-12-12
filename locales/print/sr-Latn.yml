@@ -41,3 +41,7 @@ print:
   colour: "Boja"
   black_white: "Crno-belo"
   paused_note: "Ovaj štampač je pauziran. Zadatak čeka do nastavka."
+  scale: "Razmera"
+  quality_draft: "Nacrt"
+  quality_normal: "Normalno"
+  quality_high: "Visoko"

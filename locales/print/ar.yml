@@ -41,3 +41,7 @@ print:
   colour: "ملوّن"
   black_white: "أبيض وأسود"
   paused_note: "هذه الطابعة متوقفة مؤقتًا. ستنتظر المهمة حتى يتم استئنافها."
+  scale: "المقياس"
+  quality_draft: "مسودة"
+  quality_normal: "عادي"
+  quality_high: "عالٍ"

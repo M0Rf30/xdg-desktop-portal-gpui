@@ -41,3 +41,7 @@ print:
   colour: "Боја"
   black_white: "Црно-бело"
   paused_note: "Овај штампач је паузиран. Задатак чека до наставка."
+  scale: "Размера"
+  quality_draft: "Нацрт"
+  quality_normal: "Нормално"
+  quality_high: "Високо"

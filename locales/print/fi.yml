@@ -41,3 +41,7 @@ print:
   colour: "Väri"
   black_white: "Mustavalkoinen"
   paused_note: "Tämä tulostin on keskeytetty. Työ odottaa, kunnes tulostin jatkaa."
+  scale: "Mittakaava"
+  quality_draft: "Luonnos"
+  quality_normal: "Normaali"
+  quality_high: "Korkea"

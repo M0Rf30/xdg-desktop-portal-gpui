@@ -41,3 +41,7 @@ print:
   colour: "สี"
   black_white: "ขาวดำ"
   paused_note: "เครื่องพิมพ์นี้หยุดชั่วคราวอยู่ งานจะรอจนกว่าจะเริ่มใหม่"
+  scale: "มาตราส่วน"
+  quality_draft: "ฉบับร่าง"
+  quality_normal: "ปกติ"
+  quality_high: "สูง"

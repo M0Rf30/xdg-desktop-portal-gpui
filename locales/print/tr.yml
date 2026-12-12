@@ -41,3 +41,7 @@ print:
   colour: "Renk"
   black_white: "Siyah beyaz"
   paused_note: "Bu yazıcı duraklatıldı. İş, devam ettirilene kadar bekler."
+  scale: "Ölçek"
+  quality_draft: "Taslak"
+  quality_normal: "Normal"
+  quality_high: "Yüksek"

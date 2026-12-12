@@ -41,3 +41,7 @@ print:
   colour: "Kleur"
   black_white: "Zwart-wit"
   paused_note: "Deze printer is gepauzeerd. De opdracht wacht tot de printer wordt hervat."
+  scale: "Schaal"
+  quality_draft: "Concept"
+  quality_normal: "Normaal"
+  quality_high: "Hoog"

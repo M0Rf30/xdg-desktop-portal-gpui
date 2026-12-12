@@ -41,3 +41,7 @@ print:
   colour: "Kolor"
   black_white: "Czarno-biało"
   paused_note: "Ta drukarka jest wstrzymana. Zadanie poczeka na wznowienie."
+  scale: "Skala"
+  quality_draft: "Szkic"
+  quality_normal: "Normalna"
+  quality_high: "Wysoka"

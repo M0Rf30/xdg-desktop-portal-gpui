@@ -41,3 +41,7 @@ print:
   colour: "Цвят"
   black_white: "Черно-бяло"
   paused_note: "Този принтер е на пауза. Заданието чака до възобновяването."
+  scale: "Мащаб"
+  quality_draft: "Чернова"
+  quality_normal: "Нормално"
+  quality_high: "Високо"

@@ -515,6 +515,8 @@ mod tests {
             color: true,
             color_option: None,
             margins: job::Margins::default(),
+            scale: 100.0,
+            options: Vec::new(),
             extra: BTreeMap::new(),
         }
     }

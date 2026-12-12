@@ -41,3 +41,7 @@ print:
   colour: "Boja"
   black_white: "Crno-bijelo"
   paused_note: "Ovaj je pisač pauziran. Zadatak čeka do nastavka."
+  scale: "Mjerilo"
+  quality_draft: "Skica"
+  quality_normal: "Normalno"
+  quality_high: "Visoko"

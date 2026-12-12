@@ -41,3 +41,7 @@ print:
   colour: Colore
   black_white: Bianco e nero
   paused_note: La stampante è in pausa. Il lavoro attende che venga ripresa.
+  scale: "Scala"
+  quality_draft: "Bozza"
+  quality_normal: "Normale"
+  quality_high: "Alta"
