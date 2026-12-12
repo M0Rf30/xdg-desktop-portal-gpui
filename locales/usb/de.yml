@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "USB-Zugriff erlauben"
+  title: "USB-Zugriff erlauben?"
+  device: "USB-Gerät"
+  device_id: "USB-Gerät %{id}"
+  serial: "Seriennummer %{serial}"
+  subtitle_app_one: "%{app} möchte auf ein USB-Gerät zugreifen."
+  subtitle_app_other: "%{app} möchte auf USB-Geräte zugreifen."
+  subtitle_one: "Eine Anwendung möchte auf ein USB-Gerät zugreifen."
+  subtitle_other: "Eine Anwendung möchte auf USB-Geräte zugreifen."
+  read_only: "Nur Lesen"
+  read_write: "Lesen und Schreiben"
+  warning: "Die Anwendung erhält direkte Kontrolle über die Geräte, die Sie erlauben."
+  deny: "Ablehnen"
+  allow: "Erlauben"

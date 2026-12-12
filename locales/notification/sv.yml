@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Program"
+  reply: "Svara"
+  accept: "Acceptera"
+  decline: "Avvisa"
+  hang_up: "Lägg på"
+  speaker_on: "Högtalare på"
+  speaker_off: "Högtalare av"

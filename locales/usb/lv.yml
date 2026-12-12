@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Atļaut USB piekļuvi"
+  title: "Atļaut USB piekļuvi?"
+  device: "USB ierīce"
+  device_id: "USB ierīce %{id}"
+  serial: "Sērijas nr. %{serial}"
+  subtitle_app_one: "%{app} vēlas piekļūt USB ierīcei."
+  subtitle_app_other: "%{app} vēlas piekļūt USB ierīcēm."
+  subtitle_one: "Lietotne vēlas piekļūt USB ierīcei."
+  subtitle_other: "Lietotne vēlas piekļūt USB ierīcēm."
+  read_only: "Tikai lasīšana"
+  read_write: "Lasīšana un rakstīšana"
+  warning: "Lietotne iegūst tiešu kontroli pār ierīcēm, ko atļaujat."
+  deny: "Liegt"
+  allow: "Atļaut"

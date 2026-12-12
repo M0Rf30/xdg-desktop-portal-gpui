@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Ställ in bakgrund"
+  title: "Ställ in som bakgrund"
+  subtitle: "Ett program vill ändra din bakgrundsbild."
+  desktop: "Skrivbord"
+  lock_screen: "Låsskärm"
+  both: "Båda"
+  set: "Ställ in"

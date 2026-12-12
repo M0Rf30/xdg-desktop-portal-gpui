@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Програма"
+  reply: "Отговор"
+  accept: "Приемане"
+  decline: "Отхвърляне"
+  hang_up: "Затваряне"
+  speaker_on: "Високоговорителят е включен"
+  speaker_off: "Високоговорителят е изключен"

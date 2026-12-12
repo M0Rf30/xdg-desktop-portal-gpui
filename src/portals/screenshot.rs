@@ -1,6 +1,7 @@
 //! `org.freedesktop.impl.portal.Screenshot`: screenshots and the colour picker.
 //!
-//! The targets (interface version 3) are served by two niri facilities:
+//! The targets (interface version 3) are served by one of two backends. With niri running
+//! (or a GNOME-compatible screenshot service on the bus) by two niri facilities:
 //!
 //! * **Screen** goes through niri's GNOME-compatible `org.gnome.Shell.Screenshot`: `Screenshot`
 //!   saves the picture in niri's own screenshot folder and says where, without touching the
@@ -12,20 +13,30 @@
 //! * **Area** takes the screen picture and lets the user drag a rectangle over it in an
 //!   overlay of our own, see [`area`], then crops the file.
 //!
-//! `PickColor` runs niri's own on-screen picker through the GNOME service. The interactive
-//! dialog (target, pointer, delay) sits in front of all of it. The frontend (impl version 3)
+//! `PickColor` runs niri's own on-screen picker through the GNOME service.
+//!
+//! Anywhere else (sway, Hyprland, river, labwc…) the pictures come from the Wayland capture
+//! protocols and the rest is done by us, see [`generic`]: the screen is a composite of every
+//! output, the area is picked on one overlay per output, the window from a dialog, the active
+//! window by asking the compositor, and the colour with the same overlays.
+//!
+//! The interactive dialog (target, pointer, delay) sits in front of all of it, offering what
+//! the backend can do right now. The frontend (impl version 3)
 //! has already asked for the user's permission before a non-interactive request reaches us,
 //! so those capture straight away.
 
+mod active;
 mod area;
+mod generic;
 mod niri;
+mod windows;
 
 use std::{
     collections::HashMap,
     io,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use gpui::{
@@ -42,7 +53,7 @@ use crate::{
     dialog::{self, Cancel, Confirm, Reply},
     request::{self, Results},
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 /// Longest delay the dialog offers, in seconds.
@@ -141,6 +152,15 @@ fn initial_target(hint: Option<Target>, available: u32) -> Target {
         .unwrap_or(Target::Screen)
 }
 
+/// What takes the pictures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Backend {
+    /// niri's IPC and the GNOME-compatible service.
+    Niri,
+    /// The Wayland capture protocols, see [`generic`].
+    Generic,
+}
+
 pub struct Portal {
     ui: Ui,
     niri: Option<Niri>,
@@ -154,15 +174,21 @@ impl Portal {
         }
     }
 
-    /// The targets that work right now: probed on every call, since niri or its GNOME
-    /// service may come and go.
-    async fn available(&self, connection: &Connection) -> u32 {
+    /// The backend and the targets that work right now: probed on every call, since niri or
+    /// its GNOME service may come and go. Either of them selects the niri backend; without
+    /// both, the capture protocols are asked what they can do.
+    async fn available(&self, connection: &Connection) -> (Backend, u32) {
         let shell = shell_present(connection).await;
         let niri = match self.niri.clone() {
             Some(niri) => unblock(move || niri.reachable()).await,
             None => false,
         };
-        available_targets(shell, niri)
+        if shell || niri {
+            (Backend::Niri, available_targets(shell, niri))
+        } else {
+            let caps = unblock(generic::probe).await;
+            (Backend::Generic, generic::targets(caps))
+        }
     }
 }
 
@@ -203,6 +229,24 @@ fn file_uri(path: &Path) -> String {
     )
 }
 
+/// The directory the portal keeps its pictures in: the runtime directory's.
+fn picture_dir() -> io::Result<PathBuf> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(crate::APP_ID);
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+/// A new file name for a picture, for when the compositor does not save it itself.
+fn new_picture_path() -> io::Result<PathBuf> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    Ok(picture_dir()?.join(format!("screenshot-{nanos}.png")))
+}
+
 /// The answer for a picture in `path`.
 fn done(path: &Path) -> (u32, Results) {
     let mut results = Results::new();
@@ -221,6 +265,8 @@ struct Capture {
     pointer: bool,
     /// Seconds to wait before the picture.
     delay: u32,
+    /// The name of the app that asked, when known, for the dialogs that follow.
+    requester: Option<String>,
 }
 
 /// What a request has to work with.
@@ -228,6 +274,9 @@ struct Env {
     connection: Connection,
     ui: Ui,
     niri: Option<Niri>,
+    backend: Backend,
+    /// The window the app asked from, which the dialogs are children of.
+    parent_window: String,
 }
 
 impl Env {
@@ -266,6 +315,9 @@ async fn pause(duration: Duration) {
 /// Takes the picture `capture` describes; `None` when the user backed out of picking a window
 /// or an area. `settle` is the time the closed dialog needs to leave the screen.
 async fn take(env: &Env, capture: Capture, settle: Duration) -> io::Result<Option<PathBuf>> {
+    if env.backend == Backend::Generic {
+        return generic::take(&env.ui, &env.parent_window, capture, settle).await;
+    }
     let delay = Duration::from_secs(capture.delay.into());
     let pointer = capture.pointer;
     match capture.target {
@@ -299,7 +351,7 @@ async fn take(env: &Env, capture: Capture, settle: Duration) -> io::Result<Optio
             pause(settle + delay).await;
             let picture = Discard(Some(screen(env, pointer).await?));
             let path = picture.0.clone().expect("just set");
-            let Some(region) = area::select(&env.ui, path.clone()).await else {
+            let Some(region) = area::select(&env.ui, path.clone()).await? else {
                 return Ok(None);
             };
             unblock(move || area::crop(&path, region)).await?;
@@ -350,7 +402,7 @@ impl Portal {
 
     #[zbus(property, name = "AvailableTargets")]
     async fn available_targets(&self, #[zbus(connection)] connection: &Connection) -> u32 {
-        self.available(connection).await
+        self.available(connection).await.1
     }
 
     #[zbus(out_args("response", "results"))]
@@ -359,16 +411,18 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         options: HashMap<String, OwnedVariant>,
     ) -> (u32, Results) {
         let interactive = flag(&options, "interactive").unwrap_or(false);
         let requested = number(&options, "target");
-        let available = self.available(connection).await;
+        let (backend, available) = self.available(connection).await;
         let env = Env {
             connection: connection.clone(),
             ui: self.ui.clone(),
             niri: self.niri.clone(),
+            backend,
+            parent_window,
         };
         let work = async move {
             let target = match negotiate(requested, available) {
@@ -382,6 +436,7 @@ impl Portal {
                 target,
                 pointer: false,
                 delay: 0,
+                requester: None,
             };
             let mut settle = Duration::ZERO;
             if interactive {
@@ -398,16 +453,17 @@ impl Portal {
                         rust_i18n::t!("screenshot.title").into_owned(),
                         420.0,
                         460.0,
-                    ),
+                    )
+                    .parent(&env.parent_window),
                     move |reply, window, cx| {
                         Dialog::new(requester, available, initial, reply, window, cx)
                     },
                 )
                 .await;
-                let Some(choice) = choice else {
-                    return request::cancelled();
+                capture = match dialog::answered(choice) {
+                    Ok(choice) => choice,
+                    Err(response) => return response,
                 };
-                capture = choice;
                 settle = DIALOG_GONE;
             }
             match take(&env, capture, settle).await {
@@ -432,7 +488,25 @@ impl Portal {
         _options: HashMap<String, OwnedVariant>,
     ) -> (u32, Results) {
         let shell_connection = connection.clone();
+        let ui = self.ui.clone();
         let work = async move {
+            if !shell_present(&shell_connection).await {
+                return match generic::pick_color(&ui).await {
+                    Ok(Some(color)) => {
+                        let mut results = Results::new();
+                        results.insert(
+                            "color".into(),
+                            Variant::from(color).try_into().expect("a colour"),
+                        );
+                        (request::SUCCESS, results)
+                    }
+                    Ok(None) => request::cancelled(),
+                    Err(e) => {
+                        log::warn!("cannot pick a colour: {e}");
+                        request::failed()
+                    }
+                };
+            }
             let shell = match ShellProxy::new(&shell_connection).await {
                 Ok(shell) => shell,
                 Err(e) => {
@@ -506,6 +580,7 @@ impl Dialog {
             target: self.target,
             pointer: self.pointer,
             delay: self.delay,
+            requester: self.requester.clone(),
         };
         self.reply.send(capture, window);
     }
@@ -541,17 +616,14 @@ impl Target {
 
 /// One line of the dialog: a title and an explanation on the left, a control on the right.
 fn setting(title: &str, detail: &str, control: impl IntoElement, t: &Theme) -> impl IntoElement {
-    div()
+    widgets::card(t)
         .flex()
+        .mirrored()
         .items_center()
         .justify_between()
         .gap_3()
         .px_3()
         .py_3()
-        .rounded_md()
-        .bg(t.surface)
-        .border_1()
-        .border_color(t.border)
         .child(
             div()
                 .flex()
@@ -591,21 +663,12 @@ impl Render for Dialog {
                     .child(
                         div()
                             .flex()
+                            .mirrored()
                             .items_baseline()
                             .gap_3()
                             .min_w_0()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(widgets::row_fg(selected, &t))
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .map(widgets::small)
-                                    .text_color(widgets::row_muted(selected, &t))
-                                    .child(detail),
-                            ),
+                            .child(div().text_sm().text_color(t.fg).child(title))
+                            .child(div().map(widgets::small).text_color(t.muted).child(detail)),
                     )
             })
             .collect::<Vec<_>>();
@@ -617,18 +680,7 @@ impl Render for Dialog {
             }));
 
         let step = |id: &'static str, icon: &'static str, enabled: bool, t: &Theme| {
-            div()
-                .id(id)
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(28.0))
-                .rounded_md()
-                .bg(t.surface_2)
-                .opacity(if enabled { 1.0 } else { 0.45 })
-                .when(enabled, |s| s.cursor_pointer())
-                .child(widgets::icon(icon, 14.0, t.fg))
+            widgets::icon_button(id, icon, enabled, t)
         };
         let delay = div()
             .flex()

@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Адкрыць з дапамогай"
+  title: "Выберыце праграму"
+  title_file: "Адкрыць «%{name}» з дапамогай"
+  subtitle_both: "%{description} · запыт ад %{requester}"
+  subtitle_requester: "Запыт ад %{requester}"
+  none_can_open: "Ніводная праграма не можа гэта адкрыць"
+  no_match: "Няма адпаведных праграм"
+  search: "Пошук праграм"
+  remember: "Заўсёды выкарыстоўваць для файлаў гэтага тыпу"
+  open: "Адкрыць"

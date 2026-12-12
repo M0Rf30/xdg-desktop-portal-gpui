@@ -163,7 +163,11 @@ impl Spec {
             .into_iter()
             .map(Choice::from_wire)
             .collect(),
-            current_name: get::<String>(options, "current_name").filter(|n| !n.is_empty()),
+            // The app proposes a name, not a place: `../x` or `/etc/x` must not leave the
+            // folder the dialog shows.
+            current_name: get::<String>(options, "current_name")
+                .map(|n| paths::file_name(n.as_bytes(), ""))
+                .filter(|n| !n.is_empty()),
             current_folder: bytes("current_folder"),
             current_file: bytes("current_file"),
             files: get::<Vec<Vec<u8>>>(options, "files")
@@ -312,6 +316,24 @@ mod tests {
         assert_eq!(spec.current_folder, Some(PathBuf::from("/home/me")));
         assert_eq!(spec.current_file, Some(PathBuf::from("/home/me/doc.txt")));
         assert_eq!(spec.files, ["a.txt", "b"]);
+    }
+
+    #[test]
+    fn a_proposed_name_cannot_carry_a_path() {
+        let name = |raw: &str| {
+            let options = dict(vec![("current_name", variant(raw.to_owned()))]);
+            Spec::from_options(Mode::Save, "t".into(), &options).current_name
+        };
+        assert_eq!(
+            name("../../.config/autostart/x.desktop").as_deref(),
+            Some("x.desktop")
+        );
+        assert_eq!(name("/etc/cron.d/job").as_deref(), Some("job"));
+        assert_eq!(name("dir/sub/").as_deref(), Some("sub"));
+        assert_eq!(name("a b.txt").as_deref(), Some("a b.txt"));
+        assert_eq!(name(".."), None);
+        assert_eq!(name("x/.."), None);
+        assert_eq!(name("/"), None);
     }
 
     #[test]

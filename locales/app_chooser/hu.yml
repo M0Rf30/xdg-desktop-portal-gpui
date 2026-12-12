@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Megnyitás ezzel"
+  title: "Válasszon alkalmazást"
+  title_file: "„%{name}” megnyitása ezzel"
+  subtitle_both: "%{description} · kérelmező: %{requester}"
+  subtitle_requester: "Kérelmező: %{requester}"
+  none_can_open: "Egyetlen alkalmazás sem tudja megnyitni"
+  no_match: "Nincs egyező alkalmazás"
+  search: "Alkalmazások keresése"
+  remember: "Mindig ezt használja ennél a fájltípusnál"
+  open: "Megnyitás"

@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Obre amb"
+  title: "Trieu una aplicació"
+  title_file: "Obre «%{name}» amb"
+  subtitle_both: "%{description} · sol·licitat per %{requester}"
+  subtitle_requester: "Sol·licitat per %{requester}"
+  none_can_open: "Cap aplicació no pot obrir això"
+  no_match: "Cap aplicació no coincideix"
+  search: "Cerca aplicacions"
+  remember: "Usa sempre per a aquest tipus de fitxer"
+  open: "Obre"

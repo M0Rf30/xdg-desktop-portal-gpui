@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Fjärrstyrning"
+  title: "Tillåt fjärrstyrning?"
+  subtitle_app_screen: "%{app} vill styra den här datorn och dela din skärm eller ett fönster"
+  subtitle_app: "%{app} vill styra den här datorn"
+  subtitle_screen: "Ett program vill styra den här datorn och dela din skärm eller ett fönster"
+  subtitle: "Ett program vill styra den här datorn"
+  keyboard: "Tangentbord"
+  keyboard_detail: "Trycka på tangenter och skriva text"
+  pointer: "Mus och styrplatta"
+  pointer_detail: "Flytta pekaren, klicka och rulla"
+  clipboard: "Urklipp"
+  clipboard_detail: "Låt programmet läsa det du kopierar och erbjuda innehåll att klistra in"
+  remember: "Kom ihåg det här valet"
+  allow: "Tillåt"

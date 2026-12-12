@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Contrôle à distance"
+  title: "Autoriser le contrôle à distance ?"
+  subtitle_app_screen: "%{app} souhaite contrôler cet ordinateur et partager votre écran ou une fenêtre"
+  subtitle_app: "%{app} souhaite contrôler cet ordinateur"
+  subtitle_screen: "Une application souhaite contrôler cet ordinateur et partager votre écran ou une fenêtre"
+  subtitle: "Une application souhaite contrôler cet ordinateur"
+  keyboard: "Clavier"
+  keyboard_detail: "Appuyer sur des touches et saisir du texte"
+  pointer: "Souris et pavé tactile"
+  pointer_detail: "Déplacer le pointeur, cliquer et faire défiler"
+  clipboard: "Presse-papiers"
+  clipboard_detail: "Permettre à l’application de lire ce que vous copiez et de proposer du contenu à coller"
+  remember: "Mémoriser ce choix"
+  allow: "Autoriser"

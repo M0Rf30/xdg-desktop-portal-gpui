@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "แอปพลิเคชัน"
+  reply: "ตอบกลับ"
+  accept: "รับสาย"
+  decline: "ปฏิเสธ"
+  hang_up: "วางสาย"
+  speaker_on: "เปิดลำโพง"
+  speaker_off: "ปิดลำโพง"

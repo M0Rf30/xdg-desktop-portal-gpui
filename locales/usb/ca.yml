@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Permet l'accés USB"
+  title: "Voleu permetre l'accés USB?"
+  device: "Dispositiu USB"
+  device_id: "Dispositiu USB %{id}"
+  serial: "Sèrie %{serial}"
+  subtitle_app_one: "%{app} vol accedir a un dispositiu USB."
+  subtitle_app_other: "%{app} vol accedir a dispositius USB."
+  subtitle_one: "Una aplicació vol accedir a un dispositiu USB."
+  subtitle_other: "Una aplicació vol accedir a dispositius USB."
+  read_only: "Només de lectura"
+  read_write: "Lectura i escriptura"
+  warning: "L'aplicació obté el control directe dels dispositius que permeteu."
+  deny: "Denega"
+  allow: "Permet"

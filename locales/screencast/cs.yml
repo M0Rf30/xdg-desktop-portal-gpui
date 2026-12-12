@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Sdílení obrazovky"
+  title: "Vyberte, co sdílet"
+  subtitle_app_both: "Aplikace %{app} chce sdílet vaši obrazovku nebo okno"
+  subtitle_app_window: "Aplikace %{app} chce sdílet okno"
+  subtitle_app_screen: "Aplikace %{app} chce sdílet vaši obrazovku"
+  subtitle_both: "Aplikace chce sdílet vaši obrazovku nebo okno"
+  subtitle_window: "Aplikace chce sdílet okno"
+  subtitle_screen: "Aplikace chce sdílet vaši obrazovku"
+  screens: "Obrazovky"
+  windows: "Okna"
+  no_screen: "Žádná obrazovka ke sdílení"
+  no_window: "Žádné okno ke sdílení"
+  virtual_title: "Nový virtuální monitor"
+  virtual_detail: "Další displej, který vidí pouze aplikace"
+  remember: "Zapamatovat si tuto volbu"
+  share: "Sdílet"

@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Hintergrundbild festlegen"
+  title: "Als Hintergrundbild festlegen"
+  subtitle: "Eine Anwendung möchte Ihr Hintergrundbild ändern."
+  desktop: "Arbeitsfläche"
+  lock_screen: "Sperrbildschirm"
+  both: "Beides"
+  set: "Festlegen"

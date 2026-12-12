@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Instal·la el llançador"
+  title: "Voleu afegir aquest llançador?"
+  title_webapp: "Voleu instal·lar aquesta aplicació web?"
+  subtitle: "%{app} vol afegir un llançador a les vostres aplicacions."
+  name: "Nom"
+  install: "Instal·la"

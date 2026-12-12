@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Fernsteuerung"
+  title: "Fernsteuerung erlauben?"
+  subtitle_app_screen: "%{app} möchte diesen Rechner steuern und Ihren Bildschirm oder ein Fenster freigeben"
+  subtitle_app: "%{app} möchte diesen Rechner steuern"
+  subtitle_screen: "Eine Anwendung möchte diesen Rechner steuern und Ihren Bildschirm oder ein Fenster freigeben"
+  subtitle: "Eine Anwendung möchte diesen Rechner steuern"
+  keyboard: "Tastatur"
+  keyboard_detail: "Tasten drücken und Text eingeben"
+  pointer: "Maus und Touchpad"
+  pointer_detail: "Den Mauszeiger bewegen, klicken und scrollen"
+  clipboard: "Zwischenablage"
+  clipboard_detail: "Der Anwendung erlauben, Kopiertes zu lesen und Inhalte zum Einfügen anzubieten"
+  remember: "Diese Auswahl merken"
+  allow: "Erlauben"

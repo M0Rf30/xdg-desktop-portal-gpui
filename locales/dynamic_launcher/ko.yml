@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "실행기 설치"
+  title: "이 실행기를 추가할까요?"
+  title_webapp: "이 웹 앱을 설치할까요?"
+  subtitle: "%{app}에서 애플리케이션에 실행기를 추가하려고 합니다."
+  name: "이름"
+  install: "설치"

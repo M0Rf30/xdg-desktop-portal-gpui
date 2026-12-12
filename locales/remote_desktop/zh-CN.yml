@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "远程控制"
+  title: "允许远程控制？"
+  subtitle_app_screen: "%{app} 想要控制此计算机并共享您的屏幕或窗口"
+  subtitle_app: "%{app} 想要控制此计算机"
+  subtitle_screen: "有应用想要控制此计算机并共享您的屏幕或窗口"
+  subtitle: "有应用想要控制此计算机"
+  keyboard: "键盘"
+  keyboard_detail: "按下按键并输入文字"
+  pointer: "鼠标和触摸板"
+  pointer_detail: "移动指针、点击和滚动"
+  clipboard: "剪贴板"
+  clipboard_detail: "允许应用读取您复制的内容，并提供可粘贴的内容"
+  remember: "记住此选择"
+  allow: "允许"

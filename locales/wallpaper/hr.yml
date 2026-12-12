@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Postavi pozadinu"
+  title: "Postavi kao pozadinu"
+  subtitle: "Aplikacija želi promijeniti vašu pozadinu."
+  desktop: "Radna površina"
+  lock_screen: "Zaslon zaključavanja"
+  both: "Oboje"
+  set: "Postavi"

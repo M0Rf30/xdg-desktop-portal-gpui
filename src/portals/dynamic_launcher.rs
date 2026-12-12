@@ -26,7 +26,7 @@ use crate::{
     input::{self, InputState},
     request::{self, Results},
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 /// Launcher type bits of `SupportedLauncherTypes`.
@@ -112,7 +112,7 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         name: String,
         icon_v: OwnedVariant,
         options: HashMap<String, OwnedVariant>,
@@ -147,12 +147,14 @@ impl Portal {
                     t!("dynamic_launcher.window_title").into_owned(),
                     440.0,
                     360.0,
-                ),
+                )
+                .parent(&parent_window),
                 move |reply, window, cx| Install::new(spec, reply, window, cx),
             )
             .await;
-            let Some(chosen) = answer else {
-                return request::cancelled();
+            let chosen = match dialog::answered(answer) {
+                Ok(chosen) => chosen,
+                Err(response) => return response,
             };
             let mut results = Results::new();
             results.insert(
@@ -301,15 +303,12 @@ impl Render for Install {
                 .into_any_element()
         };
 
-        let card = div()
+        let card = widgets::card(&t)
             .flex()
+            .mirrored()
             .items_center()
             .gap_4()
             .p_4()
-            .rounded_lg()
-            .bg(t.bg)
-            .border_1()
-            .border_color(t.border)
             .child(icon)
             .child(
                 div()

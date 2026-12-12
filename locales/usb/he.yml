@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "אישור גישת USB"
+  title: "לאפשר גישת USB?"
+  device: "התקן USB"
+  device_id: "התקן USB %{id}"
+  serial: "מספר סידורי %{serial}"
+  subtitle_app_one: "%{app} מבקש גישה להתקן USB."
+  subtitle_app_other: "%{app} מבקש גישה להתקני USB."
+  subtitle_one: "יישום מבקש גישה להתקן USB."
+  subtitle_other: "יישום מבקש גישה להתקני USB."
+  read_only: "קריאה בלבד"
+  read_write: "קריאה וכתיבה"
+  warning: "היישום מקבל שליטה ישירה בהתקנים שאישרת."
+  deny: "דחה"
+  allow: "אפשר"

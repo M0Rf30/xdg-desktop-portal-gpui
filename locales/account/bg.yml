@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Споделяне на потребителска информация"
+  title: "Да се споделят ли данните ви?"
+  title_app: "Да се споделят ли данните ви с %{app}?"
+  name: "Име"
+  name_placeholder: "Вашето име"
+  username: "Потребителско име"
+  share_picture: "Споделяне на снимката ми"
+  dont_share: "Без споделяне"
+  share: "Споделяне"

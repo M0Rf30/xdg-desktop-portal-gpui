@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Отваряне с"
+  title: "Изберете програма"
+  title_file: "Отваряне на „%{name}“ с"
+  subtitle_both: "%{description} · поискано от %{requester}"
+  subtitle_requester: "Поискано от %{requester}"
+  none_can_open: "Никоя програма не може да отвори това"
+  no_match: "Няма съответстваща програма"
+  search: "Търсене на програми"
+  remember: "Винаги да се ползва за този вид файлове"
+  open: "Отваряне"

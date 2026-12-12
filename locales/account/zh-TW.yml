@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "分享使用者資訊"
+  title: "要分享您的資料嗎？"
+  title_app: "要與 %{app} 分享您的資料嗎？"
+  name: "名稱"
+  name_placeholder: "您的名稱"
+  username: "使用者名稱"
+  share_picture: "分享我的大頭貼"
+  dont_share: "不分享"
+  share: "分享"

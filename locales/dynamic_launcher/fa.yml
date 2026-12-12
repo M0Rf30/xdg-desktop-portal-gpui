@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "نصب راه‌انداز"
+  title: "این راه‌انداز افزوده شود؟"
+  title_webapp: "این برنامهٔ وب نصب شود؟"
+  subtitle: "%{app} می‌خواهد یک راه‌انداز به برنامه‌هایتان بیفزاید."
+  name: "نام"
+  install: "نصب"

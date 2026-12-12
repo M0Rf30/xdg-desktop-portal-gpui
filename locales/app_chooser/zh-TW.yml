@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "開啟方式"
+  title: "選擇應用程式"
+  title_file: "選擇開啟「%{name}」的應用程式"
+  subtitle_both: "%{description} · 請求者：%{requester}"
+  subtitle_requester: "請求者：%{requester}"
+  none_can_open: "沒有可以開啟此項目的應用程式"
+  no_match: "沒有符合的應用程式"
+  search: "搜尋應用程式"
+  remember: "一律用於這種類型的檔案"
+  open: "開啟"

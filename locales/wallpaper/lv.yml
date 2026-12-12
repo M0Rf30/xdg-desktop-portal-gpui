@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Iestatīt fona tapeti"
+  title: "Iestatīt kā fona tapeti"
+  subtitle: "Lietotne vēlas mainīt jūsu fona tapeti."
+  desktop: "Darbvirsma"
+  lock_screen: "Bloķēšanas ekrāns"
+  both: "Abus"
+  set: "Iestatīt"

@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Actividad en segundo plano"
+  title_unnamed: "Una aplicación se está ejecutando en segundo plano"
+  title: "%{name} se está ejecutando en segundo plano"
+  subtitle: "No tiene ventanas abiertas. Déjala seguir en ejecución o ciérrala."
+  quit: "Cerrar aplicación"
+  allow_once: "Permitir una vez"
+  allow_always: "Permitir siempre"

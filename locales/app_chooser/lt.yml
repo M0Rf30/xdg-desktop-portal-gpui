@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Atverti naudojant"
+  title: "Pasirinkite programą"
+  title_file: "Atverti „%{name}“ naudojant"
+  subtitle_both: "%{description} · užklausė %{requester}"
+  subtitle_requester: "Užklausė %{requester}"
+  none_can_open: "Jokia programa negali to atverti"
+  no_match: "Nėra atitinkančių programų"
+  search: "Ieškoti programų"
+  remember: "Visada naudoti šio tipo failams"
+  open: "Atverti"

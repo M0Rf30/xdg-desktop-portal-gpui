@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Urruneko kontrola"
+  title: "Urruneko kontrola baimendu nahi duzu?"
+  subtitle_app_screen: "%{app} aplikazioak ordenagailu hau kontrolatu eta zure pantaila edo leiho bat partekatu nahi ditu"
+  subtitle_app: "%{app} aplikazioak ordenagailu hau kontrolatu nahi du"
+  subtitle_screen: "Aplikazio batek ordenagailu hau kontrolatu eta zure pantaila edo leiho bat partekatu nahi ditu"
+  subtitle: "Aplikazio batek ordenagailu hau kontrolatu nahi du"
+  keyboard: "Teklatua"
+  keyboard_detail: "Sakatu teklak eta idatzi testua"
+  pointer: "Sagua eta ukimen-panela"
+  pointer_detail: "Mugitu erakuslea, egin klik eta korritu"
+  clipboard: "Arbela"
+  clipboard_detail: "Utzi aplikazioari kopiatzen duzuna irakurtzen eta itsasteko edukia eskaintzen"
+  remember: "Gogoratu aukera hau"
+  allow: "Baimendu"

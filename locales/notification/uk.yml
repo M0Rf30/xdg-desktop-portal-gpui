@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Програма"
+  reply: "Відповісти"
+  accept: "Прийняти"
+  decline: "Відхилити"
+  hang_up: "Завершити виклик"
+  speaker_on: "Гучномовець увімкнено"
+  speaker_off: "Гучномовець вимкнено"

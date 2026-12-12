@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Deljenje podataka o korisniku"
+  title: "Podeliti vaše podatke?"
+  title_app: "Podeliti vaše podatke sa programom %{app}?"
+  name: "Ime"
+  name_placeholder: "Vaše ime"
+  username: "Korisničko ime"
+  share_picture: "Podeli moju sliku"
+  dont_share: "Ne deli"
+  share: "Podeli"

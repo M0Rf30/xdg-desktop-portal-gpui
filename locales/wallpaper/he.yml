@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "הגדרת רקע"
+  title: "הגדרה כרקע"
+  subtitle: "יישום מבקש לשנות את הרקע שלך."
+  desktop: "שולחן עבודה"
+  lock_screen: "מסך נעילה"
+  both: "שניהם"
+  set: "הגדר"

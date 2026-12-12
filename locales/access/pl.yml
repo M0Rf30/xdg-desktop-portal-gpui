@@ -1,0 +1,5 @@
+_version: 1
+access:
+  window_title: "Zezwól na dostęp"
+  allow: "Zezwól"
+  deny: "Odmów"

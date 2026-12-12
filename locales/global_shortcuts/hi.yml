@@ -1,0 +1,41 @@
+_version: 1
+global_shortcuts:
+  window_title: "वैश्विक शॉर्टकट"
+  title: "वैश्विक शॉर्टकट सेट करें"
+  title_app: "%{app} के लिए वैश्विक शॉर्टकट सेट करें"
+  title_configure: "वैश्विक शॉर्टकट"
+  title_configure_app: "%{app} के वैश्विक शॉर्टकट"
+  subtitle: "हर कार्रवाई को चलाने वाली कुंजियाँ चुनें, भले ही ऐप अग्रभूमि में न हो।"
+  hint: "किसी फ़ील्ड पर क्लिक करें और कुंजियाँ दबाएँ। Backspace उसे साफ़ करता है, Esc रोक देता है।"
+  not_set: "सेट नहीं है"
+  press_keys: "कुंजियाँ दबाएँ…"
+  clash: "“%{other}” जैसी ही कुंजियाँ"
+  needs_modifier: "इस कुंजी में Ctrl, Alt या Super जोड़ें"
+  missing_include: "niri अभी शॉर्टकट फ़ाइल लोड नहीं करता, इसलिए ये कुंजियाँ काम नहीं करेंगी। अपने niri कॉन्फ़िग के अंत में यह पंक्ति जोड़ें:"
+  unusual_path: "%{compositor} को %{path} चलाने के लिए नहीं कहा जा सकता, क्योंकि उसके नाम में रिक्त स्थान या विशेष वर्ण हैं, इसलिए ये कुंजियाँ काम नहीं करेंगी। पोर्टल को केवल अक्षरों, अंकों और . _ - / से बने पथ में स्थापित करें।"
+  copy: "कॉपी करें"
+  copied: "कॉपी हो गया"
+  cancel: "रद्द करें"
+  bind: "सेट करें"
+  save: "सहेजें"
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Shift
+    super: Super
+    return: Enter
+    backspace: Backspace
+    delete: Delete
+    escape: Esc
+    tab: Tab
+    space: Space
+    up: "↑"
+    down: "↓"
+    left: "←"
+    right: "→"
+    home: Home
+    end: End
+    page_up: Page Up
+    page_down: Page Down
+    insert: Insert
+    print: Print Screen

@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Zdieľanie informácií o používateľovi"
+  title: "Sprístupniť vaše údaje?"
+  title_app: "Sprístupniť vaše údaje aplikácii %{app}?"
+  name: "Meno"
+  name_placeholder: "Vaše meno"
+  username: "Používateľské meno"
+  share_picture: "Sprístupniť môj obrázok"
+  dont_share: "Nesprístupňovať"
+  share: "Sprístupniť"

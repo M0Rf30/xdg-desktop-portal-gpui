@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "共享用户信息"
+  title: "共享您的信息？"
+  title_app: "向 %{app} 共享您的信息？"
+  name: "名称"
+  name_placeholder: "您的名称"
+  username: "用户名"
+  share_picture: "共享我的头像"
+  dont_share: "不共享"
+  share: "共享"

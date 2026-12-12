@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Penangkapan Masukan"
+  title: "Izinkan Penangkapan Masukan?"
+  subtitle_app: "%{app} ingin menangkap masukan dari perangkat Anda saat penunjuk mencapai tepi layar"
+  subtitle: "Sebuah aplikasi ingin menangkap masukan dari perangkat Anda saat penunjuk mencapai tepi layar"
+  keyboard: "Papan ketik"
+  keyboard_detail: "Menerima tombol yang Anda tekan selama penunjuk ditangkap"
+  pointer: "Tetikus dan panel sentuh"
+  pointer_detail: "Menerima gerakan penunjuk, klik, dan pengguliran selama penunjuk ditangkap"
+  warning: "Selama penunjuk ditangkap, komputer ini tidak lagi menerima masukan Anda sampai aplikasi mengembalikannya."
+  deny: "Tolak"
+  allow: "Izinkan"

@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "設定桌布"
+  title: "設為桌布"
+  subtitle: "有應用程式想要變更您的桌布。"
+  desktop: "桌面"
+  lock_screen: "鎖定畫面"
+  both: "兩者"
+  set: "設定"

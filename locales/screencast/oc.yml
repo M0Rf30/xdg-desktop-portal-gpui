@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Partatge d’ecran"
+  title: "Causissètz çò que cal partejar"
+  subtitle_app_both: "%{app} vòl partejar vòstre ecran o una fenèstra"
+  subtitle_app_window: "%{app} vòl partejar una fenèstra"
+  subtitle_app_screen: "%{app} vòl partejar vòstre ecran"
+  subtitle_both: "Una aplicacion vòl partejar vòstre ecran o una fenèstra"
+  subtitle_window: "Una aplicacion vòl partejar una fenèstra"
+  subtitle_screen: "Una aplicacion vòl partejar vòstre ecran"
+  screens: "Ecrans"
+  windows: "Fenèstras"
+  no_screen: "Cap d’ecran de partejar"
+  no_window: "Cap de fenèstra de partejar"
+  virtual_title: "Monitor virtual novèl"
+  virtual_detail: "Un ecran suplementari que sola l’aplicacion ve"
+  remember: "Se remembrar d’aquesta causida"
+  share: "Partejar"

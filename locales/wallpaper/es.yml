@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Establecer fondo de escritorio"
+  title: "Establecer como fondo de escritorio"
+  subtitle: "Una aplicación quiere cambiar tu fondo de escritorio."
+  desktop: "Escritorio"
+  lock_screen: "Pantalla de bloqueo"
+  both: "Ambos"
+  set: "Establecer"

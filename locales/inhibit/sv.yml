@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Program"
+  default_reason: "Ett program bad om att få förbli aktivt"
+  shutdown_reason: "Låter program spara sitt arbete innan sessionen avslutas"

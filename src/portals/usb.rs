@@ -11,17 +11,17 @@ use std::collections::HashMap;
 use gpui::{
     Context, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
     ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    prelude::FluentBuilder,
 };
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::{
-    bridge::Ui,
+    bridge::{Ui, unblock},
     desktop,
     dialog::{self, Cancel, Confirm, Reply},
     request::{self, Results},
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 pub struct Portal {
@@ -185,7 +185,7 @@ impl Portal {
         &self,
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
-        _parent_window: String,
+        parent_window: String,
         app_id: String,
         devices: Vec<RequestedDevice>,
         _options: Dict,
@@ -196,7 +196,11 @@ impl Portal {
             if devices.is_empty() {
                 return request::failed();
             }
-            let requester = (!app_id.is_empty()).then(|| desktop::app_info(&app_id).name);
+            let requester = if app_id.is_empty() {
+                None
+            } else {
+                Some(unblock(move || desktop::app_info(&app_id).name).await)
+            };
             // Room for the header, the footer and each device's row, up to a limit.
             let height = (190.0 + 92.0 * devices.len() as f32).min(560.0);
             let grants = dialog::show(
@@ -206,13 +210,18 @@ impl Portal {
                     540.0,
                     height,
                 )
-                .resizable(),
+                .resizable()
+                .parent(&parent_window),
                 move |reply, window, cx| Chooser::new(devices, requester, reply, window, cx),
             )
             .await;
             match grants {
-                Some(grants) if !grants.is_empty() => (request::SUCCESS, results(grants)),
-                _ => (request::CANCELLED, results(Vec::new())),
+                Ok(Some(grants)) if !grants.is_empty() => (request::SUCCESS, results(grants)),
+                Ok(_) => (request::CANCELLED, results(Vec::new())),
+                Err(e) => {
+                    log::warn!("{e}");
+                    request::failed()
+                }
             }
         };
         request::run(connection, handle, work).await
@@ -306,17 +315,14 @@ impl Render for Chooser {
             let toggle = div()
                 .id(("usb-device", i))
                 .flex()
+                .mirrored()
                 .flex_1()
                 .min_w_0()
                 .items_center()
                 .gap_3()
                 .cursor_pointer()
                 .child(widgets::checkbox(("usb-check", i), selected, &t))
-                .child(widgets::icon(
-                    "usb-plug",
-                    22.0,
-                    widgets::row_muted(selected, &t),
-                ))
+                .child(widgets::icon("usb-plug", 22.0, t.muted))
                 .child(
                     div()
                         .flex()
@@ -326,20 +332,20 @@ impl Render for Chooser {
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(widgets::row_fg(selected, &t))
+                                .text_color(t.fg)
                                 .truncate()
                                 .child(device.name.clone()),
                         )
                         .children(device.detail().map(|d| {
                             div()
-                                .text_color(widgets::row_muted(selected, &t))
+                                .text_color(t.muted)
                                 .truncate()
                                 .map(widgets::small)
                                 .child(d)
                         }))
                         .children(device.technical().map(|d| {
                             div()
-                                .text_color(widgets::row_muted(selected, &t))
+                                .text_color(t.muted)
                                 .truncate()
                                 .map(widgets::small)
                                 .child(d)
@@ -349,33 +355,17 @@ impl Render for Chooser {
                     this.selected[i] = !this.selected[i];
                     cx.notify();
                 }));
-            let row_muted = widgets::row_muted(selected, &t);
+            let row_muted = t.muted;
             let access = if device.wants_write {
                 let pill = |id: &'static str, label: String, active: bool, set_write: bool| {
-                    div()
-                        .id((id, i))
-                        .px_2()
-                        .h(px(24.0))
-                        .flex()
-                        .items_center()
-                        .rounded_md()
-                        .map(widgets::small)
-                        .cursor_pointer()
-                        .when(active, |d| d.bg(t.accent).text_color(t.accent_fg))
-                        .when(!active, |d| d.text_color(row_muted))
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    widgets::segment((id, i), label, active, &t).on_click(cx.listener(
+                        move |this, _, _, cx| {
                             this.write[i] = set_write;
                             cx.notify();
-                        }))
+                        },
+                    ))
                 };
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .p(px(2.0))
-                    .rounded_md()
-                    .bg(t.surface_2)
+                widgets::segmented(&t)
                     .child(pill(
                         "usb-ro",
                         rust_i18n::t!("usb.read_only").into_owned(),
@@ -422,6 +412,7 @@ impl Render for Chooser {
 
         let warning = div()
             .flex()
+            .mirrored()
             .items_start()
             .gap_2()
             .child(widgets::icon("shield-alert", 14.0, t.warning))

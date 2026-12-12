@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: Cattura dell'input
+  title: Consentire la cattura dell'input?
+  subtitle_app: "%{app} vuole catturare l'input dei tuoi dispositivi quando il puntatore raggiunge il bordo di uno schermo"
+  subtitle: Un'app vuole catturare l'input dei tuoi dispositivi quando il puntatore raggiunge il bordo di uno schermo
+  keyboard: Tastiera
+  keyboard_detail: Ricevere i tasti premuti mentre il puntatore è catturato
+  pointer: Mouse e touchpad
+  pointer_detail: Ricevere movimenti del puntatore, clic e scorrimento mentre il puntatore è catturato
+  warning: Mentre il puntatore è catturato, questo computer non riceve più il tuo input finché l'app non lo restituisce.
+  deny: Nega
+  allow: Consenti

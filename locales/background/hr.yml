@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Aktivnost u pozadini"
+  title_unnamed: "Aplikacija radi u pozadini"
+  title: "Aplikacija %{name} radi u pozadini"
+  subtitle: "Nema otvorenih prozora. Pustite je da radi dalje ili je zatvorite."
+  quit: "Zatvori aplikaciju"
+  allow_once: "Dozvoli jednom"
+  allow_always: "Uvijek dozvoli"

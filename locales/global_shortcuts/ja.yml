@@ -1,0 +1,41 @@
+_version: 1
+global_shortcuts:
+  window_title: "グローバルショートカット"
+  title: "グローバルショートカットを設定"
+  title_app: "%{app} のグローバルショートカットを設定"
+  title_configure: "グローバルショートカット"
+  title_configure_app: "%{app} のグローバルショートカット"
+  subtitle: "アプリがフォアグラウンドにないときでも、各操作を実行するキーを選択します。"
+  hint: "フィールドをクリックしてキーを押します。Backspace で消去、Esc で中止します。"
+  not_set: "未設定"
+  press_keys: "キーを押してください…"
+  clash: "「%{other}」と同じキーです"
+  needs_modifier: "このキーに Ctrl、Alt、Super のいずれかを追加してください"
+  missing_include: "niri はまだショートカットファイルを読み込まないため、これらのキーは機能しません。niri の設定ファイルの末尾に次の行を追加してください:"
+  unusual_path: "%{compositor} に %{path} を実行させることはできません。名前に空白や特殊文字が含まれているため、これらのキーは機能しません。英数字と . _ - / だけで構成されたパスにポータルをインストールしてください。"
+  copy: "コピー"
+  copied: "コピーしました"
+  cancel: "キャンセル"
+  bind: "設定"
+  save: "保存"
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Shift
+    super: Super
+    return: Enter
+    backspace: Backspace
+    delete: Delete
+    escape: Esc
+    tab: Tab
+    space: スペース
+    up: "↑"
+    down: "↓"
+    left: "←"
+    right: "→"
+    home: Home
+    end: End
+    page_up: Page Up
+    page_down: Page Down
+    insert: Insert
+    print: Print Screen

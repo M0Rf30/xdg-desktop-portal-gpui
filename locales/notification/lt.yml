@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Programa"
+  reply: "Atsakyti"
+  accept: "Priimti"
+  decline: "Atmesti"
+  hang_up: "Padėti ragelį"
+  speaker_on: "Garsiakalbis įjungtas"
+  speaker_off: "Garsiakalbis išjungtas"

@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Benutzerinformationen freigeben"
+  title: "Ihre Angaben freigeben?"
+  title_app: "Ihre Angaben für %{app} freigeben?"
+  name: "Name"
+  name_placeholder: "Ihr Name"
+  username: "Benutzername"
+  share_picture: "Mein Bild freigeben"
+  dont_share: "Nicht freigeben"
+  share: "Freigeben"

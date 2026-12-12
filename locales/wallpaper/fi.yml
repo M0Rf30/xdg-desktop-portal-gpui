@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Aseta taustakuva"
+  title: "Aseta taustakuvaksi"
+  subtitle: "Sovellus haluaa vaihtaa taustakuvasi."
+  desktop: "Työpöytä"
+  lock_screen: "Lukitusnäyttö"
+  both: "Molemmat"
+  set: "Aseta"

@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Felhasználói adatok megosztása"
+  title: "Megosztja az adatait?"
+  title_app: "Megosztja az adatait ezzel: %{app}?"
+  name: "Név"
+  name_placeholder: "Az Ön neve"
+  username: "Felhasználónév"
+  share_picture: "Képem megosztása"
+  dont_share: "Nincs megosztás"
+  share: "Megosztás"

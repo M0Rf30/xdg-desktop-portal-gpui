@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Scherm delen"
+  title: "Kies wat je wilt delen"
+  subtitle_app_both: "%{app} wil je scherm of een venster delen"
+  subtitle_app_window: "%{app} wil een venster delen"
+  subtitle_app_screen: "%{app} wil je scherm delen"
+  subtitle_both: "Een toepassing wil je scherm of een venster delen"
+  subtitle_window: "Een toepassing wil een venster delen"
+  subtitle_screen: "Een toepassing wil je scherm delen"
+  screens: "Schermen"
+  windows: "Vensters"
+  no_screen: "Geen scherm om te delen"
+  no_window: "Geen venster om te delen"
+  virtual_title: "Nieuw virtueel beeldscherm"
+  virtual_detail: "Een extra beeldscherm dat alleen de toepassing ziet"
+  remember: "Deze keuze onthouden"
+  share: "Delen"

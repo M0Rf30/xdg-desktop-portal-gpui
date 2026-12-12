@@ -15,7 +15,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # Native libraries gpui links (per its docs/src/platforms/linux.md), Ubuntu 24.04.
+  # Native libraries gpui links (per its docs/src/platforms/linux.md), Ubuntu 24.04, plus
+  # libpipewire (and libclang for its bindgen) for the ScreenCast producer.
   APT_DEPS: >-
     pkg-config
     libxkbcommon-dev
@@ -30,6 +31,9 @@ env:
     libgles2-mesa-dev
     libglib2.0-dev
     libfontconfig-dev
+    libpipewire-0.3-dev
+    libspa-0.2-dev
+    libclang-dev
 
 concurrency:
   group: release

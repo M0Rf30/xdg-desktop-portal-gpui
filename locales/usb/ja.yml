@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "USB アクセスを許可"
+  title: "USB アクセスを許可しますか？"
+  device: "USB デバイス"
+  device_id: "USB デバイス %{id}"
+  serial: "シリアル %{serial}"
+  subtitle_app_one: "%{app} が USB デバイスにアクセスしようとしています。"
+  subtitle_app_other: "%{app} が USB デバイスにアクセスしようとしています。"
+  subtitle_one: "アプリケーションが USB デバイスにアクセスしようとしています。"
+  subtitle_other: "アプリケーションが USB デバイスにアクセスしようとしています。"
+  read_only: "読み取り専用"
+  read_write: "読み取りと書き込み"
+  warning: "アプリは、許可したデバイスを直接制御できるようになります。"
+  deny: "拒否"
+  allow: "許可"

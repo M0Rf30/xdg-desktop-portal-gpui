@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Dovoli dostop do USB"
+  title: "Dovoliti dostop do USB?"
+  device: "Naprava USB"
+  device_id: "Naprava USB %{id}"
+  serial: "Serijska številka %{serial}"
+  subtitle_app_one: "Program %{app} želi dostopati do naprave USB."
+  subtitle_app_other: "Program %{app} želi dostopati do naprav USB."
+  subtitle_one: "Program želi dostopati do naprave USB."
+  subtitle_other: "Program želi dostopati do naprav USB."
+  read_only: "Samo za branje"
+  read_write: "Branje in pisanje"
+  warning: "Program dobi neposreden nadzor nad napravami, ki jih dovolite."
+  deny: "Zavrni"
+  allow: "Dovoli"

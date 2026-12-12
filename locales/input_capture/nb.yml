@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Registrer inndata"
+  title: "Tillate registrering av inndata?"
+  subtitle_app: "%{app} vil registrere inndata fra enhetene dine når pekeren når kanten av en skjerm"
+  subtitle: "Et program vil registrere inndata fra enhetene dine når pekeren når kanten av en skjerm"
+  keyboard: "Tastatur"
+  keyboard_detail: "Motta tastene du trykker på mens pekeren er fanget"
+  pointer: "Mus og pekeflate"
+  pointer_detail: "Motta pekerbevegelser, klikk og rulling mens pekeren er fanget"
+  warning: "Mens pekeren er fanget, mottar ikke denne datamaskinen lenger inndataene dine før programmet gir dem tilbake."
+  deny: "Avslå"
+  allow: "Tillat"

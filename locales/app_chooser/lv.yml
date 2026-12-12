@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Atvērt ar"
+  title: "Izvēlieties lietotni"
+  title_file: "Atvērt „%{name}“ ar"
+  subtitle_both: "%{description} · pieprasīja %{requester}"
+  subtitle_requester: "Pieprasīja %{requester}"
+  none_can_open: "Neviena lietotne to nevar atvērt"
+  no_match: "Nav atbilstošu lietotņu"
+  search: "Meklēt lietotnes"
+  remember: "Vienmēr izmantot šāda veida failiem"
+  open: "Atvērt"

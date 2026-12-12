@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "バックグラウンドアクティビティ"
+  title_unnamed: "アプリがバックグラウンドで実行中です"
+  title: "%{name} はバックグラウンドで実行中です"
+  subtitle: "開いているウィンドウはありません。実行を続けさせるか、終了してください。"
+  quit: "アプリを終了"
+  allow_once: "今回のみ許可"
+  allow_always: "常に許可"

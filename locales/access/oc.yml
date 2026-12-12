@@ -1,0 +1,5 @@
+_version: 1
+access:
+  window_title: "Autorizar l’accès"
+  allow: "Autorizar"
+  deny: "Refusar"

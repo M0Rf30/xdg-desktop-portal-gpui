@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Del brukerinformasjon"
+  title: "Vil du dele opplysningene dine?"
+  title_app: "Vil du dele opplysningene dine med %{app}?"
+  name: "Navn"
+  name_placeholder: "Navnet ditt"
+  username: "Brukernavn"
+  share_picture: "Del bildet mitt"
+  dont_share: "Ikke del"
+  share: "Del"

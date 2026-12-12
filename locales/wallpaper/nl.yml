@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Achtergrond instellen"
+  title: "Instellen als achtergrond"
+  subtitle: "Een toepassing wil je achtergrond wijzigen."
+  desktop: "Bureaublad"
+  lock_screen: "Vergrendelscherm"
+  both: "Beide"
+  set: "Instellen"

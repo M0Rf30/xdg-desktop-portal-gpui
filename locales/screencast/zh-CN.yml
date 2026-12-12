@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "屏幕共享"
+  title: "选择要共享的内容"
+  subtitle_app_both: "%{app} 想要共享您的屏幕或窗口"
+  subtitle_app_window: "%{app} 想要共享一个窗口"
+  subtitle_app_screen: "%{app} 想要共享您的屏幕"
+  subtitle_both: "有应用想要共享您的屏幕或窗口"
+  subtitle_window: "有应用想要共享一个窗口"
+  subtitle_screen: "有应用想要共享您的屏幕"
+  screens: "屏幕"
+  windows: "窗口"
+  no_screen: "没有可共享的屏幕"
+  no_window: "没有可共享的窗口"
+  virtual_title: "新建虚拟显示器"
+  virtual_detail: "仅该应用可见的额外显示器"
+  remember: "记住此选择"
+  share: "共享"

@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Nainštalovať spúšťač"
+  title: "Pridať tento spúšťač?"
+  title_webapp: "Nainštalovať túto webovú aplikáciu?"
+  subtitle: "Aplikácia %{app} chce pridať spúšťač do vašich aplikácií."
+  name: "Názov"
+  install: "Nainštalovať"

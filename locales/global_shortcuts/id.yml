@@ -1,0 +1,41 @@
+_version: 1
+global_shortcuts:
+  window_title: "Pintasan Global"
+  title: "Atur pintasan global"
+  title_app: "Atur pintasan global untuk %{app}"
+  title_configure: "Pintasan global"
+  title_configure_app: "Pintasan global %{app}"
+  subtitle: "Pilih tombol yang memicu setiap aksi, bahkan saat aplikasi tidak berada di latar depan."
+  hint: "Klik kolom lalu tekan tombol. Backspace menghapusnya, Escape menghentikan."
+  not_set: "Belum diatur"
+  press_keys: "Tekan tombol…"
+  clash: "Tombol sama dengan “%{other}”"
+  needs_modifier: "Tambahkan Ctrl, Alt, atau Super pada tombol ini"
+  missing_include: "niri belum memuat berkas pintasan, sehingga tombol ini tidak akan berfungsi. Tambahkan baris ini di akhir konfigurasi niri Anda:"
+  unusual_path: "%{compositor} tidak dapat diminta menjalankan %{path}, karena namanya mengandung spasi atau karakter khusus, sehingga tombol ini tidak akan berfungsi. Pasang portal di path yang hanya terdiri dari huruf, angka, dan . _ - / saja."
+  copy: "Salin"
+  copied: "Tersalin"
+  cancel: "Batal"
+  bind: "Atur"
+  save: "Simpan"
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Shift
+    super: Super
+    return: Enter
+    backspace: Backspace
+    delete: Delete
+    escape: Esc
+    tab: Tab
+    space: Spasi
+    up: Atas
+    down: Bawah
+    left: Kiri
+    right: Kanan
+    home: Home
+    end: End
+    page_up: Page Up
+    page_down: Page Down
+    insert: Insert
+    print: Print Screen

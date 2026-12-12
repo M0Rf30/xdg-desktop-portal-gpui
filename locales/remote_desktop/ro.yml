@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Control la distanță"
+  title: "Permiteți controlul la distanță?"
+  subtitle_app_screen: "%{app} dorește să controleze acest calculator și să partajeze ecranul sau o fereastră"
+  subtitle_app: "%{app} dorește să controleze acest calculator"
+  subtitle_screen: "O aplicație dorește să controleze acest calculator și să partajeze ecranul sau o fereastră"
+  subtitle: "O aplicație dorește să controleze acest calculator"
+  keyboard: "Tastatură"
+  keyboard_detail: "Apasă taste și introduce text"
+  pointer: "Mouse și touchpad"
+  pointer_detail: "Mută cursorul, face clic și derulează"
+  clipboard: "Clipboard"
+  clipboard_detail: "Permite aplicației să citească ce copiați și să ofere conținut pentru lipire"
+  remember: "Ține minte această alegere"
+  allow: "Permite"

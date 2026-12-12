@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "입력 캡처"
+  title: "입력 캡처를 허용할까요?"
+  subtitle_app: "%{app}에서 포인터가 화면 가장자리에 닿을 때 장치의 입력을 캡처하려고 합니다"
+  subtitle: "앱에서 포인터가 화면 가장자리에 닿을 때 장치의 입력을 캡처하려고 합니다"
+  keyboard: "키보드"
+  keyboard_detail: "포인터가 캡처된 동안 누르는 키를 받습니다"
+  pointer: "마우스 및 터치패드"
+  pointer_detail: "포인터가 캡처된 동안 포인터 이동, 클릭, 스크롤을 받습니다"
+  warning: "포인터가 캡처된 동안에는 앱이 돌려줄 때까지 이 컴퓨터가 입력을 받지 못합니다."
+  deny: "거부"
+  allow: "허용"

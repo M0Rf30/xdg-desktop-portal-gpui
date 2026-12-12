@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Définir le fond d’écran"
+  title: "Définir comme fond d’écran"
+  subtitle: "Une application souhaite changer votre fond d’écran."
+  desktop: "Bureau"
+  lock_screen: "Écran de verrouillage"
+  both: "Les deux"
+  set: "Définir"

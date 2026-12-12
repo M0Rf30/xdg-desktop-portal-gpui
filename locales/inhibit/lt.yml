@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Programa"
+  default_reason: "Programa paprašė likti aktyvi"
+  shutdown_reason: "Leidžia programoms įrašyti darbą prieš baigiant seansą"

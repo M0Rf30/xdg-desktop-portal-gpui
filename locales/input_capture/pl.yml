@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Przechwytywanie wejścia"
+  title: "Zezwolić na przechwytywanie wejścia?"
+  subtitle_app: "%{app} chce przechwytywać dane wejściowe z Twoich urządzeń, gdy wskaźnik dotrze do krawędzi ekranu"
+  subtitle: "Aplikacja chce przechwytywać dane wejściowe z Twoich urządzeń, gdy wskaźnik dotrze do krawędzi ekranu"
+  keyboard: "Klawiatura"
+  keyboard_detail: "Odbieranie naciskanych klawiszy, gdy wskaźnik jest przechwycony"
+  pointer: "Mysz i touchpad"
+  pointer_detail: "Odbieranie ruchów wskaźnika, kliknięć i przewijania, gdy wskaźnik jest przechwycony"
+  warning: "Gdy wskaźnik jest przechwycony, ten komputer nie otrzymuje Twoich danych wejściowych, dopóki aplikacja ich nie zwróci."
+  deny: "Odmów"
+  allow: "Zezwól"

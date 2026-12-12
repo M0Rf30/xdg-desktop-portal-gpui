@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Bakgrundsaktivitet"
+  title_unnamed: "Ett program körs i bakgrunden"
+  title: "%{name} körs i bakgrunden"
+  subtitle: "Det har inga öppna fönster. Låt det fortsätta köras, eller avsluta det."
+  quit: "Avsluta programmet"
+  allow_once: "Tillåt en gång"
+  allow_always: "Tillåt alltid"

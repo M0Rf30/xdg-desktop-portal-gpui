@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "แอปพลิเคชัน"
+  default_reason: "มีแอปขอให้คงสถานะใช้งานอยู่"
+  shutdown_reason: "ให้แอปบันทึกงานของตนก่อนที่เซสชันจะสิ้นสุด"

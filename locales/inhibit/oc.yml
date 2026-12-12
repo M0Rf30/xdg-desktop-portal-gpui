@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Aplicacion"
+  default_reason: "Una aplicacion a demandat de demorar activa"
+  shutdown_reason: "Permet a las aplicacions d’enregistrar lor trabalh abans la fin de la session"

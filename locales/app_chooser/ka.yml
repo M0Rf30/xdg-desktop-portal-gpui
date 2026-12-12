@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "გახსნა პროგრამით"
+  title: "აირჩიეთ აპლიკაცია"
+  title_file: "„%{name}“-ის გახსნა პროგრამით"
+  subtitle_both: "%{description} · მოითხოვა %{requester}-მა"
+  subtitle_requester: "მოითხოვა %{requester}-მა"
+  none_can_open: "ამის გახსნა არც ერთ აპლიკაციას არ შეუძლია"
+  no_match: "შესაბამისი აპლიკაცია არ არსებობს"
+  search: "აპლიკაციების ძებნა"
+  remember: "ყოველთვის გამოიყენე ამ ტიპის ფაილებისთვის"
+  open: "გახსნა"

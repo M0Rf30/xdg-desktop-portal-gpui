@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Aktivitas Latar Belakang"
+  title_unnamed: "Sebuah aplikasi berjalan di latar belakang"
+  title: "%{name} berjalan di latar belakang"
+  subtitle: "Tidak ada jendela yang terbuka. Biarkan tetap berjalan, atau keluar dari aplikasi."
+  quit: "Keluar dari aplikasi"
+  allow_once: "Izinkan sekali"
+  allow_always: "Selalu izinkan"

@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "การแบ่งปันหน้าจอ"
+  title: "เลือกสิ่งที่จะแบ่งปัน"
+  subtitle_app_both: "%{app} ต้องการแบ่งปันหน้าจอหรือหน้าต่างของคุณ"
+  subtitle_app_window: "%{app} ต้องการแบ่งปันหน้าต่าง"
+  subtitle_app_screen: "%{app} ต้องการแบ่งปันหน้าจอของคุณ"
+  subtitle_both: "มีแอปต้องการแบ่งปันหน้าจอหรือหน้าต่างของคุณ"
+  subtitle_window: "มีแอปต้องการแบ่งปันหน้าต่าง"
+  subtitle_screen: "มีแอปต้องการแบ่งปันหน้าจอของคุณ"
+  screens: "หน้าจอ"
+  windows: "หน้าต่าง"
+  no_screen: "ไม่มีหน้าจอให้แบ่งปัน"
+  no_window: "ไม่มีหน้าต่างให้แบ่งปัน"
+  virtual_title: "จอภาพเสมือนใหม่"
+  virtual_detail: "จอแสดงผลเพิ่มเติมที่แอปมองเห็นเท่านั้น"
+  remember: "จดจำการเลือกนี้"
+  share: "แบ่งปัน"

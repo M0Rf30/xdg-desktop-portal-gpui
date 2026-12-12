@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Uygulama"
+  default_reason: "Bir uygulama etkin kalmayı istedi"
+  shutdown_reason: "Oturum bitmeden önce uygulamaların çalışmalarını kaydetmesini sağlar"

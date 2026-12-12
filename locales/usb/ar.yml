@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "السماح بالوصول إلى USB"
+  title: "السماح بالوصول إلى USB؟"
+  device: "جهاز USB"
+  device_id: "جهاز USB %{id}"
+  serial: "الرقم التسلسلي %{serial}"
+  subtitle_app_one: "يريد %{app} الوصول إلى جهاز USB."
+  subtitle_app_other: "يريد %{app} الوصول إلى أجهزة USB."
+  subtitle_one: "يريد تطبيق الوصول إلى جهاز USB."
+  subtitle_other: "يريد تطبيق الوصول إلى أجهزة USB."
+  read_only: "للقراءة فقط"
+  read_write: "قراءة وكتابة"
+  warning: "يحصل التطبيق على تحكم مباشر في الأجهزة التي تسمح بها."
+  deny: "الرفض"
+  allow: "السماح"

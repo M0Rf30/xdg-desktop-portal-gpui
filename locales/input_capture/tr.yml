@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Girdi Yakalama"
+  title: "Girdi yakalamaya izin verilsin mi?"
+  subtitle_app: "%{app}, imleç bir ekranın kenarına ulaştığında aygıtlarınızdan gelen girdiyi yakalamak istiyor"
+  subtitle: "Bir uygulama, imleç bir ekranın kenarına ulaştığında aygıtlarınızdan gelen girdiyi yakalamak istiyor"
+  keyboard: "Klavye"
+  keyboard_detail: "İmleç yakalanmışken bastığınız tuşları alma"
+  pointer: "Fare ve dokunmatik yüzey"
+  pointer_detail: "İmleç yakalanmışken imleç hareketlerini, tıklamaları ve kaydırmayı alma"
+  warning: "İmleç yakalanmışken, uygulama geri verene kadar bu bilgisayar girdinizi almaz."
+  deny: "Reddet"
+  allow: "İzin Ver"

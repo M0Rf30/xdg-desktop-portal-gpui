@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Setează fundalul"
+  title: "Setează ca fundal"
+  subtitle: "O aplicație dorește să vă schimbe fundalul."
+  desktop: "Desktop"
+  lock_screen: "Ecran de blocare"
+  both: "Ambele"
+  set: "Setează"

@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Foninė veikla"
+  title_unnamed: "Programa veikia fone"
+  title: "„%{name}“ veikia fone"
+  subtitle: "Ji neturi atvertų langų. Leiskite jai veikti toliau arba ją užbaikite."
+  quit: "Užbaigti programą"
+  allow_once: "Leisti vieną kartą"
+  allow_always: "Visada leisti"

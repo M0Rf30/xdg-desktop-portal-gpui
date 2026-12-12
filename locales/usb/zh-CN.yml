@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "允许 USB 访问"
+  title: "允许 USB 访问？"
+  device: "USB 设备"
+  device_id: "USB 设备 %{id}"
+  serial: "序列号 %{serial}"
+  subtitle_app_one: "%{app} 想要访问 USB 设备。"
+  subtitle_app_other: "%{app} 想要访问 USB 设备。"
+  subtitle_one: "有应用程序想要访问 USB 设备。"
+  subtitle_other: "有应用程序想要访问 USB 设备。"
+  read_only: "只读"
+  read_write: "读写"
+  warning: "应用将直接控制您允许的设备。"
+  deny: "拒绝"
+  allow: "允许"

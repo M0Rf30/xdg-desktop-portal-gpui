@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Berbagi Layar"
+  title: "Pilih yang Akan Dibagikan"
+  subtitle_app_both: "%{app} ingin membagikan layar atau jendela Anda"
+  subtitle_app_window: "%{app} ingin membagikan sebuah jendela"
+  subtitle_app_screen: "%{app} ingin membagikan layar Anda"
+  subtitle_both: "Sebuah aplikasi ingin membagikan layar atau jendela Anda"
+  subtitle_window: "Sebuah aplikasi ingin membagikan sebuah jendela"
+  subtitle_screen: "Sebuah aplikasi ingin membagikan layar Anda"
+  screens: "Layar"
+  windows: "Jendela"
+  no_screen: "Tidak ada layar untuk dibagikan"
+  no_window: "Tidak ada jendela untuk dibagikan"
+  virtual_title: "Monitor virtual baru"
+  virtual_detail: "Layar tambahan yang hanya terlihat oleh aplikasi"
+  remember: "Ingat pilihan ini"
+  share: "Bagikan"

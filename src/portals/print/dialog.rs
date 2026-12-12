@@ -27,7 +27,7 @@ use crate::{
     dialog::{self, Cancel, Confirm, Reply},
     input::{self, InputState, TextChanged},
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 /// Everything the dialog needs to open.
@@ -496,35 +496,17 @@ fn segmented<T: Copy + PartialEq + 'static>(
     t: &Theme,
     cx: &mut Context<PrintDialog>,
 ) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .p(px(2.0))
-        .rounded_md()
-        .bg(t.surface_2)
-        .children(items.into_iter().enumerate().map(|(i, (label, value))| {
-            let active = value == selected;
-            div()
-                .id((id, i))
-                .flex()
-                .items_center()
-                .h(px(26.0))
-                .px_3()
-                .rounded_md()
-                .text_sm()
-                .cursor_pointer()
-                .when(active, |d| d.bg(t.accent).text_color(t.accent_fg))
-                .when(!active, |d| d.text_color(t.fg_2))
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| set(this, value, cx)))
-        }))
+    widgets::segmented(t).children(items.into_iter().enumerate().map(|(i, (label, value))| {
+        widgets::segment((id, i), label, value == selected, t)
+            .on_click(cx.listener(move |this, _, _, cx| set(this, value, cx)))
+    }))
 }
 
 /// A form line: a label and its control.
 fn line(label: impl Into<SharedString>, control: impl IntoElement, t: &Theme) -> Div {
     div()
         .flex()
+        .mirrored()
         .items_center()
         .gap_3()
         .min_h(px(32.0))
@@ -533,12 +515,13 @@ fn line(label: impl Into<SharedString>, control: impl IntoElement, t: &Theme) ->
                 .w(px(104.0))
                 .flex_none()
                 .text_sm()
-                .text_color(t.fg_2)
+                .text_color(t.fg)
                 .child(label.into()),
         )
         .child(
             div()
                 .flex()
+                .mirrored()
                 .flex_1()
                 .min_w_0()
                 .items_center()
@@ -591,16 +574,13 @@ impl Render for PrintDialog {
                     false,
                 ),
             };
-            let (row_fg, row_muted) = (
-                widgets::row_fg(selected, &t),
-                widgets::row_muted(selected, &t),
-            );
+            let (row_fg, row_muted) = (t.fg, t.muted);
             let status = match state {
                 State::Idle => None,
                 State::Printing => Some((rust_i18n::t!("print.printing").into_owned(), row_muted)),
                 State::Paused => Some((
                     rust_i18n::t!("print.paused").into_owned(),
-                    if selected { row_fg } else { t.warning },
+                    t.in_list(t.warning),
                 )),
             };
             widgets::row(("destination", i), selected, &t)
@@ -652,6 +632,7 @@ impl Render for PrintDialog {
                     list.child(
                         div()
                             .flex()
+                            .mirrored()
                             .items_center()
                             .gap_2()
                             .px_3()
@@ -721,7 +702,7 @@ impl Render for PrintDialog {
                         .justify_center()
                         .size(px(32.0))
                         .rounded_md()
-                        .bg(t.surface_2)
+                        .bg(t.hover)
                         .cursor_pointer()
                         .child(widgets::icon(icon, 14.0, t.fg))
                         .on_click(cx.listener(move |this, _, _, cx| this.step_copies(delta, cx)))
@@ -775,6 +756,7 @@ impl Render for PrintDialog {
                         div()
                             .id("collate")
                             .flex()
+                            .mirrored()
                             .items_center()
                             .gap_2()
                             .cursor_pointer()
@@ -782,7 +764,7 @@ impl Render for PrintDialog {
                             .child(
                                 div()
                                     .text_sm()
-                                    .text_color(t.fg_2)
+                                    .text_color(t.fg)
                                     .child(rust_i18n::t!("print.collate").into_owned()),
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -833,6 +815,7 @@ impl Render for PrintDialog {
         let paper_select = div()
             .id("paper-select")
             .flex()
+            .mirrored()
             .flex_1()
             .items_center()
             .justify_between()
@@ -846,6 +829,7 @@ impl Render for PrintDialog {
             .child(
                 div()
                     .flex()
+                    .mirrored()
                     .items_center()
                     .gap_2()
                     .min_w_0()
@@ -888,15 +872,13 @@ impl Render for PrintDialog {
                         div()
                             .flex_1()
                             .text_sm()
-                            .text_color(widgets::row_fg(chosen, &t))
+                            .text_color(t.fg)
                             .child(media.label.clone()),
                     )
-                    .children(size_label(&media).map(|s| {
-                        div()
-                            .map(widgets::small)
-                            .text_color(widgets::row_muted(chosen, &t))
-                            .child(s)
-                    }))
+                    .children(
+                        size_label(&media)
+                            .map(|s| div().map(widgets::small).text_color(t.muted).child(s)),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_paper(i, cx)))
             }));
 

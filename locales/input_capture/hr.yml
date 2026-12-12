@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Hvatanje unosa"
+  title: "Dozvoliti hvatanje unosa?"
+  subtitle_app: "Aplikacija %{app} želi hvatati unos s vaših uređaja kada pokazivač dosegne rub zaslona"
+  subtitle: "Aplikacija želi hvatati unos s vaših uređaja kada pokazivač dosegne rub zaslona"
+  keyboard: "Tipkovnica"
+  keyboard_detail: "Primanje pritisnutih tipki dok je pokazivač uhvaćen"
+  pointer: "Miš i dodirna ploča"
+  pointer_detail: "Primanje pomicanja pokazivača, klikova i pomicanja sadržaja dok je pokazivač uhvaćen"
+  warning: "Dok je pokazivač uhvaćen, ovo računalo ne prima vaš unos sve dok ga aplikacija ne vrati."
+  deny: "Odbij"
+  allow: "Dozvoli"

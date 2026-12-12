@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Програм"
+  default_reason: "Програм је затражио да остане активан"
+  shutdown_reason: "Омогућава програмима да сачувају рад пре краја сесије"

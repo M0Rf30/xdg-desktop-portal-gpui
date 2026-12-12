@@ -1,0 +1,5 @@
+_version: 1
+access:
+  window_title: "Дозволи приступ"
+  allow: "Дозволи"
+  deny: "Одбиј"

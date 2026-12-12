@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: Input Capture
+  title: Allow Input Capture?
+  subtitle_app: "%{app} wants to capture input from your devices when the pointer reaches the edge of a screen"
+  subtitle: An app wants to capture input from your devices when the pointer reaches the edge of a screen
+  keyboard: Keyboard
+  keyboard_detail: Receive the keys you press while the pointer is captured
+  pointer: Mouse and touchpad
+  pointer_detail: Receive pointer movement, clicks and scrolling while the pointer is captured
+  warning: While the pointer is captured, this computer no longer receives your input until the app gives it back.
+  deny: Deny
+  allow: Allow

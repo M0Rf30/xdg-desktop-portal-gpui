@@ -1,7 +1,7 @@
-//! How a niri bind tells the running portal that its key was pressed.
+//! How a compositor bind tells the running portal that its key was pressed.
 //!
-//! The bind spawns this binary as `--activate APP SHORTCUT` (and, where niri reports key
-//! releases, `--deactivate APP SHORTCUT`). That process calls the private interface below on
+//! The bind spawns this binary as `--activate APP SHORTCUT` (and, where the compositor
+//! reports key releases, `--deactivate APP SHORTCUT`). That process calls the private interface below on
 //! the portal's bus name and exits; the portal then emits the portal signal. The interface
 //! and path are the project's own so they cannot be mistaken for, or collide with, any
 //! `org.freedesktop.impl.portal` name.
@@ -31,7 +31,7 @@ impl Event {
 }
 
 /// Reports `event` of `shortcut_id` of `app_id` to the running portal. The activation token
-/// niri hands to the processes its binds spawn travels along, so the application can use it
+/// the compositor hands to the processes its binds spawn travels along, so the application can use it
 /// to raise a window.
 pub fn send(event: Event, app_id: &str, shortcut_id: &str) -> Result<(), String> {
     block_on(async {

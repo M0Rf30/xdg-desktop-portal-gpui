@@ -1,27 +1,43 @@
 //! Colour roles, interface font and text size, kept in a GPUI global and following the
-//! desktop: the Settings portal's `color-scheme`, `accent-color` and `contrast`, and the
-//! interface font and text scaling GNOME-style settings name.
+//! desktop: the Settings portal's `color-scheme`, `accent-color` and `contrast`, Mandara's
+//! palette, and the interface font and text scaling GNOME-style settings name.
 //!
-//! The dialogs look like skwir's (<https://github.com/skwir-org/skwir>, Apache-2.0, as is
-//! this crate's alternative licence): its own palette (`crates/ui/src/palettes.rs`, the
-//! "skwir" palette) wearing the desktop's accent, every other colour derived from it in
-//! Oklab and its contrast guarded exactly as skwir's `theme.rs` and `color.rs` do (ADR-071,
-//! "The desktop's colors and font, Skwir's own controls"). The derivation, the steps and the
-//! guards below are ported from there.
+//! The dialogs wear the look of the Zed editor's interface (<https://zed.dev>): One Dark and
+//! One Light, flat surfaces told apart by a step of lightness, 1 px borders, small radii,
+//! translucent accent washes for the emphasised controls and a compact 14 px type scale. The
+//! values are Zed's design values, written down here from its default theme
+//! (`assets/themes/one/one.json`) and its UI kit (`crates/ui`: `styles/elevation.rs`,
+//! `components/button`, `list`, `toggle`, `modal`; `crates/ui_input`; `crates/picker`); none of
+//! its code is used.
 //!
-//! Role mapping, skwir token to ours (a dialog is a skwir modal panel: the panel stands on
-//! skwir's `surface`, the controls and lists in it on skwir's `bg`):
+//! Zed role mapping, Zed's token to ours (a dialog is a Zed modal: the panel stands on the
+//! elevated surface, the fields and lists in it on the editor ground):
 //!
-//! | skwir | here |
+//! | Zed | here |
 //! |---|---|
-//! | `surface` (panel) | [`Theme::bg`] |
-//! | `bg` (fields, list boxes, buttons) | [`Theme::surface`] |
-//! | `hover` | [`Theme::surface_2`] |
-//! | `text` / `text_muted` | [`Theme::fg`] (and `fg_2`) / [`Theme::muted`] |
-//! | `border` | [`Theme::border`] |
-//! | `accent` / `on_accent` / `accent_text` | [`Theme::accent`] / `accent_fg` / `accent_text` |
-//! | `selection_bg` / `selection_text` | [`Theme::selection_bg`] / `selection_fg` |
-//! | `error`, `warning`, `success` | the same names |
+//! | `elevated_surface.background` (the modal) | [`Theme::bg`] |
+//! | `editor.background` (fields, list boxes) | [`Theme::surface`] |
+//! | `element.background` (a button's face) | [`Theme::element`] |
+//! | `ghost_element.hover` / `.active`, `ghost_element.selected` | [`Theme::hover`] / [`Theme::active`] |
+//! | `text`, `text.muted`, `text.placeholder` (also `text.disabled`) | [`Theme::fg`], [`Theme::muted`], [`Theme::placeholder`] |
+//! | `border`, `border.variant`, `border.focused` | [`Theme::border`], [`Theme::border_variant`], [`Theme::border_focused`] |
+//! | `text.accent`, `info` (and its `.background`, `.border`) | [`Theme::accent_text`], [`Theme::accent`] (`accent_tint`, `accent_border`) |
+//! | `error`, `warning`, `success` (and their `.background`, `.border`) | the same names, `_bg` and `_border` |
+//! | the player's selection | [`Theme::text_selection`] |
+//!
+//! The desktop's accent replaces One's blue and every role that depends on it is derived from
+//! it. While Mandara's palette (`io.github.m0rf30.Palette`, published by this portal's own
+//! Settings namespace and read like the appearance) is there and agrees with the colour
+//! scheme, the surfaces, text, border and status colours come from it instead of One's, put
+//! on the same roles with the lightness steps One itself uses. `contrast` asks for the
+//! stronger text and borders of the guards below.
+//!
+//! The colour maths (Oklab) and the contrast guards, [`guarded`], [`CHROME`] and the text
+//! size rules ([`SYSTEM_BODY`], [`BODY_REMS`], [`Appearance::body`]) are ported from skwir
+//! (<https://github.com/skwir-org/skwir>, Apache-2.0, as is this crate's alternative
+//! licence): its `crates/ui/src/color.rs`, `theme.rs` and `sizes.rs`.
+
+use std::collections::HashMap;
 
 use futures::StreamExt;
 use gpui::{App, Global, Rgba, SharedString, WindowAppearance, rgb};
@@ -83,50 +99,6 @@ mod color {
     pub fn reads(fg: Rgba, grounds: &[Rgba], ratio: f32) -> bool {
         let y = luminance(fg);
         grounds.iter().all(|g| contrast(y, luminance(*g)) >= ratio)
-    }
-
-    /// APCA's lightness contrast of `text` on `ground` (the W3C Silver drafts' 0.0.98G): its
-    /// sign is the side the text is on. Tells which side an ink goes to, never whether it
-    /// reads.
-    fn lightness_contrast(text: Rgba, ground: Rgba) -> f32 {
-        let y = |c: Rgba| {
-            let y = 0.212_672_9 * c.r.clamp(0., 1.).powf(2.4)
-                + 0.715_152_2 * c.g.clamp(0., 1.).powf(2.4)
-                + 0.072_175 * c.b.clamp(0., 1.).powf(2.4);
-            if y < 0.022 {
-                y + (0.022 - y).powf(1.414)
-            } else {
-                y
-            }
-        };
-        let (text, ground) = (y(text), y(ground));
-        if (ground - text).abs() < 0.0005 {
-            return 0.;
-        }
-        let contrast = if ground > text {
-            let s = (ground.powf(0.56) - text.powf(0.57)) * 1.14;
-            if s < 0.1 { 0. } else { s - 0.027 }
-        } else {
-            let s = (ground.powf(0.65) - text.powf(0.62)) * 1.14;
-            if s > -0.1 { 0. } else { s + 0.027 }
-        };
-        contrast * 100.
-    }
-
-    /// The ink to draw on `fill`, of `light` and `dark`: the one that reads there at `ratio`
-    /// when only one does, else the one that stands out more to the eye.
-    pub fn ink_on(fill: Rgba, light: Rgba, dark: Rgba, ratio: f32) -> Rgba {
-        match (reads(light, &[fill], ratio), reads(dark, &[fill], ratio)) {
-            (true, false) => light,
-            (false, true) => dark,
-            _ => {
-                if lightness_contrast(light, fill).abs() >= lightness_contrast(dark, fill).abs() {
-                    light
-                } else {
-                    dark
-                }
-            }
-        }
     }
 
     /// A colour in Oklab (Björn Ottosson's): `l` its lightness, `a` and `b` hue and chroma.
@@ -265,179 +237,196 @@ mod color {
             }
         })
     }
-
-    /// `fg` made to read at `ratio` on the fill `ground`, and the fill: `fg` kept on its side
-    /// of the fill and moved in lightness as little as reads; when even that side's end
-    /// falls short, `fg` is that end and the fill moves away from it until it reads.
-    pub fn readable_on(fg: Rgba, ground: Rgba, ratio: f32) -> (Rgba, Rgba) {
-        if reads(fg, &[ground], ratio) {
-            return (fg, ground);
-        }
-        let (y, under) = (luminance(fg), luminance(ground));
-        let lighter = if (y - under).abs() > f32::EPSILON {
-            y > under
-        } else {
-            ink_on(ground, WHITE, BLACK, ratio) == WHITE
-        };
-        let aim = ratio * 1.002;
-        let lab = Oklab::of(fg);
-        let moved = if lighter {
-            let over = (under + 0.05) * aim - 0.05;
-            (over <= 1.).then(|| at_luminance(lab, fg.a, over, true))
-        } else {
-            let below = (under + 0.05) / aim - 0.05;
-            (below >= 0.).then(|| at_luminance(lab, fg.a, below, false))
-        };
-        if let Some(fg) = moved.filter(|fg| reads(*fg, &[ground], ratio)) {
-            return (fg, ground);
-        }
-        let end = if lighter { WHITE } else { BLACK }.opacity(fg.a);
-        (end, readable(ground, &[end], ratio))
-    }
-
-    /// The colour nearest `from` on the way to `to` (in Oklab) of which `holds`: `holds`
-    /// turns once along the way and holds at `to`, which is the answer where nothing nearer
-    /// holds.
-    pub fn nearest(from: Rgba, to: Rgba, holds: impl Fn(Rgba) -> bool) -> Rgba {
-        let (a, b) = (Oklab::of(from), Oklab::of(to));
-        let at = |share: f32| a.mix(b, share).to_rgba(from.a);
-        let (mut near, mut far) = (0f32, 1f32);
-        for _ in 0..32 {
-            let share = f32::midpoint(near, far);
-            if holds(at(share)) {
-                far = share;
-            } else {
-                near = share;
-            }
-        }
-        if far < 1. { at(far) } else { to }
-    }
-
-    /// The translucent colour that, laid over `ground`, shows `seen`: the way from one to
-    /// the other carried on to the edge of sRGB, at the opacity that comes back to `seen`.
-    /// Laid over another ground it makes the same change there, so a hover reads on the panel
-    /// as on the lists in it.
-    pub fn overlay(ground: Rgba, seen: Rgba) -> Rgba {
-        let from = [ground.r, ground.g, ground.b];
-        let way = [seen.r - from[0], seen.g - from[1], seen.b - from[2]];
-        // How many times the way fits before a channel leaves 0 to 1.
-        let reach = from
-            .iter()
-            .zip(way)
-            .filter(|(_, d)| d.abs() > 1e-4)
-            .map(|(c, d)| if d > 0. { (1. - c) / d } else { -c / d })
-            .fold(f32::INFINITY, f32::min);
-        if !reach.is_finite() {
-            return seen.opacity(0.);
-        }
-        if reach <= 1. {
-            return seen;
-        }
-        let [r, g, b] = [0, 1, 2].map(|i| (from[i] + way[i] * reach).clamp(0., 1.));
-        rgba(r, g, b, 1. / reach)
-    }
 }
 
 use color::Oklab;
 
-/// How far the chrome (`surface`) stands from what is read (`bg`) at least (skwir's
-/// `theme::CHROME`).
+/// How far the field ground stands from the panel at least, as contrast (skwir's
+/// `theme::CHROME`): lists and fields never melt into the dialog they are in.
 const CHROME: f32 = 1.08;
 
-/// Where a derived colour lies, in Oklab: `along` the way from `bg` (0) to `text` (1), its
-/// hue moved `tint` of the way to the accent's (skwir's `theme::Step`).
-#[derive(Clone, Copy)]
-struct Step {
-    along: f32,
-    tint: f32,
+/// Where a surface or a text colour of the Zed look lies between the panel (0) and the text
+/// (1), in Oklab, as measured on One Dark and One Light, whose steps agree to within a
+/// hundredth: what a Mandara palette gets in place of One's literals.
+mod along {
+    /// A button's face (Zed's `background`).
+    pub const ELEMENT: f32 = 0.077;
+    /// `ghost_element.hover` and `border.variant`.
+    pub const HOVER: f32 = 0.053;
+    /// `element.active` and `ghost_element.selected`.
+    pub const ACTIVE: f32 = 0.148;
+    /// `border`.
+    pub const BORDER: f32 = 0.153;
+    /// `text.muted`.
+    pub const MUTED: f32 = 0.725;
+    /// `text.placeholder`.
+    pub const PLACEHOLDER: f32 = 0.52;
 }
 
-impl Step {
-    const fn new(along: f32, tint: f32) -> Self {
-        Step { along, tint }
-    }
+/// How much of the accent a text selection covers, Zed's player selection (`3d` of `ff`).
+const SELECTION: f32 = 0.24;
 
-    fn of(self, bg: Oklab, text: Oklab, accent: Oklab) -> Rgba {
-        let at = bg.mix(text, self.along);
-        Oklab {
-            l: at.l,
-            a: at.a + (accent.a - at.a) * self.tint,
-            b: at.b + (accent.b - at.b) * self.tint,
-        }
-        .to_rgba(1.)
-    }
-}
-
-/// A look's steps (skwir's `theme::LIGHT` and `DARK`).
-struct Steps {
-    zebra: Step,
-    code_bg: Step,
-    hover: Step,
-    border: Step,
-    text_muted: Step,
-    selection_bg: Step,
-    selection_text: Step,
-}
-
-const LIGHT: Steps = Steps {
-    zebra: Step::new(0.021, 0.01),
-    code_bg: Step::new(0.036, 0.015),
-    hover: Step::new(0.05, 0.065),
-    border: Step::new(0.138, 0.),
-    text_muted: Step::new(0.59, 0.),
-    selection_bg: Step::new(0.092, 0.2),
-    selection_text: Step::new(0.906, 0.6),
-};
-
-const DARK: Steps = Steps {
-    zebra: Step::new(0.031, 0.),
-    code_bg: Step::new(0.078, 0.057),
-    hover: Step::new(0.105, 0.114),
-    border: Step::new(0.164, 0.),
-    text_muted: Step::new(0.654, 0.),
-    selection_bg: Step::new(0.286, 0.76),
-    selection_text: Step::new(1.11, 0.),
-};
-
-/// The colours a look is made of: skwir's own palette (`palettes::SKWIR`), whose accent the
-/// desktop's replaces.
+/// The colours a look is made of before the accent and the contrast setting are applied:
+/// One Dark's or One Light's, or Mandara's put on the same roles.
 struct Base {
     dark: bool,
-    bg: Rgba,
-    surface: Rgba,
+    /// `elevated_surface.background`: the dialog.
+    ground: Rgba,
+    /// `editor.background`: fields and lists.
+    field: Rgba,
+    /// `background`, what a modal's buttons stand on.
+    element: Rgba,
+    /// `ghost_element.hover`.
+    hover: Rgba,
+    /// `element.active`, `ghost_element.selected`.
+    active: Rgba,
+    border: Rgba,
+    border_variant: Rgba,
     text: Rgba,
+    muted: Rgba,
+    placeholder: Rgba,
     accent: Rgba,
-    error: Rgba,
-    warning: Rgba,
     success: Rgba,
+    warning: Rgba,
+    error: Rgba,
 }
 
 impl Base {
-    fn own(dark: bool) -> Self {
+    /// One Dark and One Light, from `assets/themes/one/one.json`.
+    fn one(dark: bool) -> Self {
         if dark {
             Self {
                 dark,
-                bg: rgb(0x1e1e1e),
-                surface: rgb(0x262626),
-                text: rgb(0xe6e6e6),
-                accent: rgb(0x6ea8fe),
-                error: rgb(0xff6b6b),
-                warning: rgb(0xf2b84b),
-                success: rgb(0x6fcf7f),
+                ground: rgb(0x2f343e),
+                field: rgb(0x282c33),
+                element: rgb(0x3b414d),
+                hover: rgb(0x363c46),
+                active: rgb(0x454a56),
+                border: rgb(0x464b57),
+                border_variant: rgb(0x363c46),
+                text: rgb(0xdce0e5),
+                muted: rgb(0xa9afbc),
+                placeholder: rgb(0x878a98),
+                accent: rgb(0x74ade8),
+                success: rgb(0xa1c181),
+                warning: rgb(0xdec184),
+                error: rgb(0xd07277),
             }
         } else {
             Self {
                 dark,
-                bg: rgb(0xfafafa),
-                surface: rgb(0xf0f0f0),
-                text: rgb(0x1f1f1f),
-                accent: rgb(0x2f6feb),
-                error: rgb(0xc62828),
-                warning: rgb(0xb26a00),
-                success: rgb(0x2e7d32),
+                ground: rgb(0xebebec),
+                field: rgb(0xfafafa),
+                element: rgb(0xdcdcdd),
+                hover: rgb(0xdfdfe0),
+                active: rgb(0xcacaca),
+                border: rgb(0xc9c9ca),
+                border_variant: rgb(0xdfdfe0),
+                text: rgb(0x242529),
+                muted: rgb(0x58585a),
+                placeholder: rgb(0x7e8086),
+                accent: rgb(0x5c78e2),
+                success: rgb(0x669f59),
+                warning: rgb(0xa48819),
+                error: rgb(0xd36151),
             }
         }
     }
+
+    /// Mandara's palette on Zed's roles: its card is the dialog, its window ground the
+    /// fields and lists, its text the text and its border the border while that stands out
+    /// from the card about as One's does; the rest follow at One's steps. The status
+    /// colours are Mandara's where it has them.
+    fn mandara(palette: &Palette, dark: bool) -> Self {
+        let one = Self::one(dark);
+        let (ground, text) = (palette.surface, palette.fg);
+        let step = |share: f32| Oklab::of(ground).mix(Oklab::of(text), share).to_rgba(1.);
+        let step_border = step(along::BORDER);
+        let border = palette
+            .border
+            .map(|edge| ground.blend(edge))
+            .filter(|edge| {
+                let share = (Oklab::of(*edge).l - Oklab::of(ground).l)
+                    / (Oklab::of(text).l - Oklab::of(ground).l);
+                (0.6..=2.0).contains(&(share / along::BORDER))
+            })
+            .unwrap_or(step_border);
+        Self {
+            dark,
+            ground,
+            field: palette.bg,
+            element: step(along::ELEMENT),
+            hover: step(along::HOVER),
+            active: step(along::ACTIVE),
+            border,
+            border_variant: step(along::HOVER),
+            text,
+            muted: step(along::MUTED),
+            placeholder: step(along::PLACEHOLDER),
+            accent: palette.accent.unwrap_or(one.accent),
+            success: palette.success.unwrap_or(one.success),
+            warning: palette.warning.unwrap_or(one.warning),
+            error: palette.error.unwrap_or(one.error),
+        }
+    }
+}
+
+/// Mandara's colours as the portal publishes them in `io.github.m0rf30.Palette`.
+#[derive(Clone, Debug, PartialEq)]
+struct Palette {
+    bg: Rgba,
+    fg: Rgba,
+    /// `surface`, Mandara's card: the dialog's own ground.
+    surface: Rgba,
+    /// Translucent where Mandara's border is.
+    border: Option<Rgba>,
+    accent: Option<Rgba>,
+    success: Option<Rgba>,
+    warning: Option<Rgba>,
+    error: Option<Rgba>,
+}
+
+impl Palette {
+    /// The palette the keys name (`#rrggbb` or `#rrggbbaa` strings); it needs at least `bg`
+    /// and `fg`.
+    fn parse(keys: &HashMap<String, String>) -> Option<Self> {
+        let color = |key: &str| keys.get(key).and_then(|v| hex(v));
+        let bg = color("bg")?;
+        Some(Self {
+            bg,
+            fg: color("fg")?,
+            surface: color("surface").or_else(|| color("panel")).unwrap_or(bg),
+            border: color("border"),
+            accent: color("accent"),
+            success: color("success"),
+            warning: color("warning"),
+            error: color("error"),
+        })
+    }
+
+    /// Whether the palette is a dark one: its ground is darker than its text.
+    fn dark(&self) -> bool {
+        color::luminance(self.bg) < color::luminance(self.fg)
+    }
+}
+
+/// `#rrggbb` or `#rrggbbaa`.
+fn hex(text: &str) -> Option<Rgba> {
+    let digits = text.trim().strip_prefix('#')?;
+    if !digits.is_ascii() || !matches!(digits.len(), 6 | 8) {
+        return None;
+    }
+    let channel = |i: usize| {
+        u8::from_str_radix(digits.get(i..i + 2)?, 16)
+            .ok()
+            .map(|c| f32::from(c) / 255.)
+    };
+    Some(Rgba {
+        r: channel(0)?,
+        g: channel(2)?,
+        b: channel(4)?,
+        a: if digits.len() == 8 { channel(6)? } else { 1. },
+    })
 }
 
 /// `fg` made to read on `grounds` at `ratio` (skwir's `theme::guarded`).
@@ -449,73 +438,101 @@ fn guarded(name: &str, fg: Rgba, grounds: &[Rgba], ratio: f32) -> Rgba {
     fg
 }
 
-/// The ink on a fill that is also a mark on `grounds` (the accent: a focus ring, a switch
-/// that is on), and the fill: the ink kept on its side, the fill giving way no further than
-/// it still stands out on `grounds` at `mark` (skwir's `theme::on_mark`).
-fn on_mark(ink: Rgba, fill: Rgba, grounds: &[Rgba], text: f32, mark: f32) -> (Rgba, Rgba) {
-    let (on, moved) = color::readable_on(ink, fill, text);
-    if moved == fill || color::reads(moved, grounds, mark) || !color::reads(fill, grounds, mark) {
-        return (on, moved);
-    }
-    let marked = color::nearest(moved, fill, |fill| color::reads(fill, grounds, mark));
-    if color::reads(on, &[marked], text) {
-        return (on, marked);
-    }
-    let on = color::readable(ink, &[fill], text);
-    if color::reads(on, &[fill], text) {
-        (on, fill)
-    } else {
-        (on, color::readable(fill, &[on], text))
-    }
+/// `ground` with `share` of the way to `toward` (in Oklab): the opaque colour of a faint
+/// wash.
+fn wash(ground: Rgba, toward: Rgba, share: f32) -> Rgba {
+    Oklab::of(ground).mix(Oklab::of(toward), share).to_rgba(1.)
 }
 
-/// The interface font families tried in order, as skwir's `fonts::INTERFACE` does: Inter
-/// first, then the usual system sans fonts.
-const INTERFACE_FONTS: &[&str] = &[
+/// The families tried after the desktop's own font, as Zed's UI font (IBM Plex Sans) and the
+/// usual system sans fonts.
+const COMMON_FONTS: &[&str] = &[
+    "IBM Plex Sans",
     "Inter",
     "DejaVu Sans",
     "Noto Sans",
     "Liberation Sans",
-    "Cantarell",
 ];
+
+/// The interface font families tried in order when the desktop names none (or not an
+/// installed one): what the running desktop ships first (`XDG_CURRENT_DESKTOP`: KDE's Noto
+/// Sans, GNOME's Adwaita Sans and Cantarell), then [`COMMON_FONTS`].
+fn font_chain(desktops: &str) -> Vec<&'static str> {
+    let mut chain = Vec::new();
+    for desktop in desktops.to_lowercase().split(':') {
+        match desktop {
+            "kde" => chain.push("Noto Sans"),
+            "gnome" => chain.extend(["Adwaita Sans", "Cantarell"]),
+            _ => {}
+        }
+    }
+    chain.extend(COMMON_FONTS);
+    chain
+}
+
+/// The family to draw with: the desktop's when it loads, else the first of `chain` that
+/// does, else the chain's first (always an explicit family, as skwir's `fonts::choose`).
+fn pick_font(desktop: Option<&str>, chain: &[&str], loads: impl Fn(&str) -> bool) -> SharedString {
+    desktop
+        .filter(|family| loads(family))
+        .or_else(|| chain.iter().copied().find(|family| loads(family)))
+        .or_else(|| chain.first().copied())
+        .unwrap_or(COMMON_FONTS[0])
+        .to_owned()
+        .into()
+}
 
 /// GTK's own 10 pt, as skwir's `sizes::SYSTEM_BODY` on Linux: the body text size in pixels
 /// where the desktop names none.
 const SYSTEM_BODY: f32 = 10. * 96. / 72.;
 
-/// The share of a rem that is body text: gpui's `text_sm`, skwir's `sizes::BODY_REMS`.
+/// The share of a rem that is body text: gpui's `text_sm`, skwir's `sizes::BODY_REMS`. Zed's
+/// 14 px labels on its 16 px rem.
 const BODY_REMS: f32 = 0.875;
 
 #[derive(Clone, Copy, Debug)]
 #[allow(dead_code)] // the whole palette is offered to every dialog
 pub struct Theme {
     pub dark: bool,
-    /// The dialog's own ground (skwir's panel, its `surface`).
+    /// The dialog's own ground (Zed's elevated surface).
     pub bg: Rgba,
-    /// Fields, list boxes and buttons in a dialog (skwir's `bg`).
+    /// Fields and list boxes in a dialog (Zed's editor ground).
     pub surface: Rgba,
-    /// Laid over whatever is under the pointer (skwir's `hover`): translucent.
-    pub surface_2: Rgba,
+    /// A button's face (Zed's `background`, what a modal's buttons stand on).
+    pub element: Rgba,
+    /// What is under the pointer (Zed's ghost element hover).
+    pub hover: Rgba,
+    /// What is pressed, and the chosen row (Zed's element active, ghost element selected).
+    pub active: Rgba,
     pub fg: Rgba,
-    pub fg_2: Rgba,
     pub muted: Rgba,
+    /// Hints in empty fields and what is disabled.
+    pub placeholder: Rgba,
+    /// The edge of a button, a field, a list box and the dividers inside them.
+    pub border_variant: Rgba,
+    /// A stronger edge: a checkbox, a switch that is off, the line under a header.
     pub border: Rgba,
-    /// Marks and fills: a switch that is on, a checked box, the default button's edge.
+    /// The edge of the control that has the keyboard focus.
+    pub border_focused: Rgba,
+    /// Marks and fills: a switch that is on, the focus.
     pub accent: Rgba,
-    /// Text on an `accent` fill.
-    pub accent_fg: Rgba,
     /// The accent written as text (a link): reads as text does.
     pub accent_text: Rgba,
-    /// The accent as a faint wash behind text drawn in `fg`.
+    /// The accent as a faint wash behind text drawn in `fg` (Zed's `info.background`).
     pub accent_tint: Rgba,
-    /// What is chosen (a selected row) and the text on it.
-    pub selection_bg: Rgba,
-    pub selection_fg: Rgba,
-    /// `muted` text that still reads on `selection_bg`.
-    pub selection_muted: Rgba,
+    /// The edge that goes with `accent_tint` (Zed's `info.border`).
+    pub accent_border: Rgba,
+    /// What a text selection covers; text stays `fg` on it.
+    pub text_selection: Rgba,
     pub success: Rgba,
+    pub success_bg: Rgba,
+    pub success_border: Rgba,
     pub warning: Rgba,
+    pub warning_bg: Rgba,
+    pub warning_border: Rgba,
     pub error: Rgba,
+    pub error_bg: Rgba,
+    pub error_border: Rgba,
     /// Body text size in pixels: the desktop's interface font size times its scaling.
     pub body: f32,
 }
@@ -523,97 +540,113 @@ pub struct Theme {
 impl Global for Theme {}
 
 impl Theme {
-    /// The scheme with the desktop's `accent` for marks and fills, more contrast where
-    /// asked, at the desktop's text size.
-    fn with(dark: bool, appearance: &Appearance) -> Self {
-        Self::derive(
-            &Base::own(dark),
-            appearance.accent,
-            appearance.more_contrast,
-            appearance.body(),
-        )
+    /// `fg` made to read as text on a list row in any state: the list's face, and under the
+    /// hover and the chosen fill.
+    pub fn in_list(&self, fg: Rgba) -> Rgba {
+        let grounds = [
+            self.surface,
+            self.surface.blend(self.hover),
+            self.surface.blend(self.active),
+        ];
+        color::readable(fg, &grounds, 4.5)
     }
 
-    /// Every token of the look `base` makes, its contrast guarded: skwir's `Theme::derive`
-    /// cut to the tokens a dialog draws with.
+    /// The look with the desktop's `accent` for marks, Mandara's palette where it has one
+    /// that agrees with `dark`, more contrast where asked, at the desktop's text size.
+    fn with(dark: bool, appearance: &Appearance) -> Self {
+        let palette = appearance.palette.as_ref().filter(|p| p.dark() == dark);
+        let base = palette.map_or_else(|| Base::one(dark), |p| Base::mandara(p, dark));
+        let accent = appearance.accent.or_else(|| palette.and_then(|p| p.accent));
+        Self::derive(&base, accent, appearance.more_contrast, appearance.body())
+    }
+
+    /// Every role of the look `base` makes, its contrast guarded.
     fn derive(base: &Base, accent: Option<Rgba>, more: bool, body: f32) -> Self {
         let (text_ratio, mark_ratio) = if more { (7., 4.5) } else { (4.5, 3.) };
-        let steps = if base.dark { &DARK } else { &LIGHT };
-        let bg = base.bg;
-        // The chrome stands apart from what is read, at least as far as a notes app's sidebar
-        // from its page.
-        let surface = color::readable(base.surface, &[bg], CHROME);
-        let accent = guarded(
-            "accent",
-            accent.unwrap_or(base.accent),
-            &[bg, surface],
-            mark_ratio,
-        );
-        let darkest = if color::luminance(base.text) < color::luminance(bg) {
-            base.text
-        } else {
-            bg
-        };
-        let (on_accent, accent) = on_mark(
-            color::ink_on(accent, color::WHITE, darkest, text_ratio),
-            accent,
-            &[bg, surface],
-            text_ratio,
-            mark_ratio,
+        let ground = base.ground;
+        // The fields stand apart from the dialog at least as far as a sidebar from its page.
+        let field = color::readable(base.field, &[ground], CHROME);
+        let marks = [ground, field];
+        let accent = guarded("accent", accent.unwrap_or(base.accent), &marks, mark_ratio);
+        let outcome = |name, c| guarded(name, c, &marks, text_ratio);
+        let (success, warning, error) = (
+            outcome("success", base.success),
+            outcome("warning", base.warning),
+            outcome("error", base.error),
         );
 
-        let (from, to, hue) = (Oklab::of(bg), Oklab::of(base.text), Oklab::of(accent));
-        let step = |step: Step| step.of(from, to, hue);
-        let zebra = step(steps.zebra);
-        let code_bg = step(steps.code_bg);
-        let hover = color::overlay(bg, step(steps.hover));
-        let border = step(steps.border);
-        let border = if more {
-            guarded("border", border, &[bg, surface], 3.)
+        // Zed washes a status over the ground at a tenth in the dark look and a fifth in the
+        // light one, and edges it a little further.
+        let (wash_alpha, edge_share) = if base.dark {
+            (0.10, 0.18)
         } else {
-            border
+            (0.20, 0.32)
         };
-        let (ink, ground) = (step(steps.selection_text), step(steps.selection_bg));
-        let (selection_fg, selection_bg) = color::readable_on(ink, ground, text_ratio);
-        let grounds = [
-            bg,
-            surface,
-            code_bg,
-            zebra,
-            bg.blend(hover),
-            surface.blend(hover),
-        ];
+        let tint = |c: Rgba| c.opacity(wash_alpha);
+        let edge = |c: Rgba| wash(ground, c, edge_share);
+
+        // Everything text is drawn on: the faces, and the faces under each wash.
+        let faces = [ground, field, base.element, base.hover, base.active];
+        let washes = [accent, success, warning, error]
+            .map(tint)
+            .into_iter()
+            .chain([accent.opacity(SELECTION)])
+            .collect::<Vec<_>>();
+        let grounds: Vec<Rgba> = faces
+            .iter()
+            .copied()
+            .chain(
+                [ground, field]
+                    .iter()
+                    .flat_map(|face| washes.iter().map(|wash| face.blend(*wash))),
+            )
+            .collect();
         let text = guarded("text", base.text, &grounds, text_ratio);
-        let muted = guarded("text_muted", step(steps.text_muted), &grounds, text_ratio);
-        let term = accent.opacity(0.18);
-        let accent_text = guarded(
-            "accent_text",
-            accent,
-            &[grounds.as_slice(), &[bg.blend(term), surface.blend(term)]].concat(),
-            text_ratio,
+        let muted = guarded("text_muted", base.muted, &grounds, text_ratio);
+        let hint = if more { 4.5 } else { 3. };
+        let placeholder = guarded("text_placeholder", base.placeholder, &faces[..4], hint);
+        let accent_text = guarded("accent_text", accent, &grounds, text_ratio);
+
+        let border = if more {
+            guarded("border", base.border, &marks, 3.)
+        } else {
+            base.border
+        };
+        let border_variant = if more { border } else { base.border_variant };
+        let border_focused = guarded(
+            "border_focused",
+            wash(ground, accent, 0.45),
+            &marks,
+            mark_ratio,
         );
-        let outcome = |name, c| guarded(name, c, &[bg, surface], text_ratio);
 
         Theme {
             dark: base.dark,
-            // A dialog is a panel (skwir's `surface`) holding controls on skwir's `bg`.
-            bg: surface,
-            surface: bg,
-            surface_2: hover,
+            bg: ground,
+            surface: field,
+            element: base.element,
+            hover: base.hover,
+            active: base.active,
             fg: text,
-            fg_2: text,
             muted,
+            placeholder,
+            border_variant,
             border,
+            border_focused,
             accent,
-            accent_fg: on_accent,
             accent_text,
-            accent_tint: term,
-            selection_bg,
-            selection_fg,
-            selection_muted: color::readable(muted, &[selection_bg], text_ratio),
-            success: outcome("success", base.success),
-            warning: outcome("warning", base.warning),
-            error: outcome("error", base.error),
+            accent_tint: tint(accent),
+            accent_border: edge(accent),
+            text_selection: accent.opacity(SELECTION),
+            success,
+            success_bg: tint(success),
+            success_border: edge(success),
+            warning,
+            warning_bg: tint(warning),
+            warning_border: edge(warning),
+            error,
+            error_bg: tint(error),
+            error_border: edge(error),
             body,
         }
     }
@@ -626,6 +659,14 @@ impl Theme {
     /// written in rems follows the desktop's text size (skwir's `Sizes::rem`).
     pub fn rem(&self) -> f32 {
         self.body / BODY_REMS
+    }
+
+    /// The interface font family: the desktop's, else the first of the desktop's own and the
+    /// common sans fonts that loads.
+    pub fn font_family(&self) -> SharedString {
+        FONT.read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -641,6 +682,8 @@ struct Appearance {
     font: Option<(String, f32)>,
     /// `text-scaling-factor`.
     scaling: Option<f32>,
+    /// Mandara's palette, while it is published.
+    palette: Option<Palette>,
 }
 
 impl Appearance {
@@ -665,21 +708,19 @@ impl Global for Appearance {}
 
 /// The interface family in use, kept beside the theme so [`Theme`] stays `Copy`.
 static FONT: std::sync::LazyLock<std::sync::RwLock<SharedString>> =
-    std::sync::LazyLock::new(|| std::sync::RwLock::new(INTERFACE_FONTS[0].into()));
+    std::sync::LazyLock::new(|| std::sync::RwLock::new(COMMON_FONTS[0].into()));
 
-/// Picks the interface family that loads: the desktop's, else the first of
-/// [`INTERFACE_FONTS`] that does (skwir's `fonts::choose`, "always an explicit family").
+/// Picks the interface family that loads, by [`pick_font`], and keeps it for [`Theme`].
 fn choose_font(cx: &App, desktop: Option<&str>) {
     let installed = cx.text_system().all_font_names();
-    let loads = |family: &str| installed.iter().any(|name| name == family);
-    let chosen = desktop
-        .filter(|f| loads(f))
-        .or_else(|| INTERFACE_FONTS.iter().copied().find(|f| loads(f)))
-        .unwrap_or(INTERFACE_FONTS[0]);
+    let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let chosen = pick_font(desktop, &font_chain(&desktops), |family| {
+        installed.iter().any(|name| name == family)
+    });
     log::debug!("interface font: {chosen}");
     *FONT
         .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = chosen.to_owned().into();
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = chosen;
 }
 
 /// Sets the theme from the platform's appearance until the Settings portal answers.
@@ -712,6 +753,8 @@ fn apply(update: impl FnOnce(&mut Appearance) + Send + 'static, ui: &Ui) {
 
 const APPEARANCE: &str = "org.freedesktop.appearance";
 const INTERFACE: &str = "org.gnome.desktop.interface";
+/// Where Mandara's colours are published (see `config::PALETTE`).
+const PALETTE: &str = crate::config::PALETTE;
 
 fn number(value: &OwnedVariant) -> Option<u32> {
     u32::try_from(value).ok()
@@ -785,6 +828,21 @@ pub fn follow_portal_settings(connection: Connection, ui: Ui) {
     });
 }
 
+/// Mandara's palette as the portal publishes it, `None` while it publishes none.
+async fn read_palette(settings: &Proxy<'_>) -> Option<Palette> {
+    let reply = settings
+        .call_method("ReadAll", &(vec![PALETTE],))
+        .await
+        .ok()?;
+    let all: HashMap<String, HashMap<String, OwnedVariant>> = reply.body().deserialize().ok()?;
+    let keys: HashMap<String, String> = all
+        .get(PALETTE)?
+        .iter()
+        .filter_map(|(key, value)| Some((key.clone(), text_of(value)?)))
+        .collect();
+    Palette::parse(&keys)
+}
+
 async fn follow(connection: &Connection, ui: &Ui) -> zbus::Result<()> {
     let settings = Proxy::new(
         connection,
@@ -819,6 +877,7 @@ async fn follow(connection: &Connection, ui: &Ui) -> zbus::Result<()> {
         .await
         .as_ref()
         .and_then(float);
+    let palette = read_palette(&settings).await;
     apply(
         move |a| {
             a.scheme = scheme.unwrap_or(0);
@@ -826,6 +885,7 @@ async fn follow(connection: &Connection, ui: &Ui) -> zbus::Result<()> {
             a.more_contrast = contrast == Some(1);
             a.font = font;
             a.scaling = scaling;
+            a.palette = palette;
         },
         ui,
     );
@@ -859,32 +919,89 @@ async fn follow(connection: &Connection, ui: &Ui) -> zbus::Result<()> {
             }
             _ => {}
         }
+        // Mandara's palette comes and goes with its colour scheme; a palette that went away
+        // is announced by no signal, so the namespace is read again with every change that
+        // can go with it.
+        if matches!(namespace.as_str(), PALETTE | APPEARANCE) {
+            let palette = read_palette(&settings).await;
+            apply(move |a| a.palette = palette, ui);
+        }
     }
     Ok(())
-}
-
-impl Theme {
-    /// The interface font family: the desktop's, else the first of skwir's candidates that
-    /// loads.
-    pub fn font_family(&self) -> SharedString {
-        FONT.read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    impl Theme {
-        fn dark() -> Self {
-            Self::derive(&Base::own(true), None, false, SYSTEM_BODY)
-        }
+    /// Mandara's dark palette, as `mandara-colors.css` published it for a wallpaper.
+    fn mandara_dark() -> Palette {
+        Palette::parse(&keys(&[
+            ("bg", "#151218"),
+            ("fg", "#e8e0e8"),
+            ("surface", "#211e24"),
+            ("border", "#958e9959"),
+            ("accent", "#d8bafb"),
+            ("success", "#00dcb6"),
+            ("warning", "#ffbe7a"),
+            ("error", "#ff9797"),
+        ]))
+        .unwrap()
+    }
 
-        fn light() -> Self {
-            Self::derive(&Base::own(false), None, false, SYSTEM_BODY)
+    fn mandara_light() -> Palette {
+        Palette::parse(&keys(&[
+            ("bg", "#fff8f5"),
+            ("fg", "#221a15"),
+            ("surface", "#f9ece5"),
+            ("accent", "#8f4d2a"),
+        ]))
+        .unwrap()
+    }
+
+    fn keys(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    /// Every look the theme can be asked for: One and Mandara, light and dark, with and
+    /// without a desktop accent, with and without more contrast.
+    fn looks() -> Vec<(String, Theme)> {
+        let accents = [
+            None,
+            Some(rgb(0x3584e4)),
+            Some(rgb(0xe66100)),
+            Some(rgb(0xf5c211)),
+            Some(rgb(0x813d9c)),
+            Some(rgb(0x2ec27e)),
+        ];
+        let mut looks = Vec::new();
+        for dark in [true, false] {
+            for (name, base) in [
+                ("one", Base::one(dark)),
+                (
+                    "mandara",
+                    Base::mandara(
+                        &if dark {
+                            mandara_dark()
+                        } else {
+                            mandara_light()
+                        },
+                        dark,
+                    ),
+                ),
+            ] {
+                for accent in accents {
+                    for more in [false, true] {
+                        let label = format!("{name} dark={dark} accent={accent:?} more={more}");
+                        looks.push((label, Theme::derive(&base, accent, more, SYSTEM_BODY)));
+                    }
+                }
+            }
         }
+        looks
     }
 
     #[test]
@@ -905,18 +1022,207 @@ mod tests {
     }
 
     #[test]
-    fn text_reads_on_every_ground_in_both_looks() {
-        for theme in [Theme::light(), Theme::dark()] {
-            for (fg, ground) in [
-                (theme.fg, theme.bg),
-                (theme.fg, theme.surface),
-                (theme.muted, theme.bg),
-                (theme.muted, theme.surface),
-                (theme.selection_fg, theme.selection_bg),
-                (theme.accent_fg, theme.accent),
+    fn one_dark_is_zeds_own() {
+        let theme = Theme::derive(&Base::one(true), None, false, SYSTEM_BODY);
+        assert_eq!(theme.bg, rgb(0x2f343e));
+        assert_eq!(theme.surface, rgb(0x282c33));
+        assert_eq!(theme.hover, rgb(0x363c46));
+        assert_eq!(theme.border, rgb(0x464b57));
+        assert_eq!(theme.fg, rgb(0xdce0e5));
+        assert_eq!(theme.accent, rgb(0x74ade8));
+    }
+
+    #[test]
+    fn text_reads_on_every_ground_in_every_look() {
+        for (label, t) in looks() {
+            let ratio = if label.ends_with("more=true") {
+                7.
+            } else {
+                4.5
+            };
+            let washes = [
+                t.accent_tint,
+                t.error_bg,
+                t.warning_bg,
+                t.success_bg,
+                t.text_selection,
+            ];
+            let mut grounds = vec![t.bg, t.surface, t.element, t.hover, t.active];
+            grounds.extend(
+                [t.bg, t.surface]
+                    .iter()
+                    .flat_map(|face| washes.iter().map(|wash| face.blend(*wash))),
+            );
+            for ground in &grounds {
+                for (name, fg) in [
+                    ("fg", t.fg),
+                    ("muted", t.muted),
+                    ("accent_text", t.accent_text),
+                ] {
+                    assert!(
+                        color::reads(fg, &[*ground], ratio),
+                        "{label}: {name} on {ground:?}"
+                    );
+                }
+            }
+            let selected = t.surface.blend(t.text_selection);
+            assert!(
+                color::reads(t.fg, &[selected], ratio),
+                "{label}: selected text"
+            );
+        }
+    }
+
+    #[test]
+    fn status_colors_read_on_the_panel_and_the_fields() {
+        for (label, t) in looks() {
+            let ratio = if label.ends_with("more=true") {
+                7.
+            } else {
+                4.5
+            };
+            for (name, c) in [
+                ("success", t.success),
+                ("warning", t.warning),
+                ("error", t.error),
             ] {
-                assert!(color::reads(fg, &[ground], 4.5), "dark={}", theme.dark);
+                assert!(
+                    color::reads(c, &[t.bg, t.surface], ratio),
+                    "{label}: {name}"
+                );
             }
         }
+    }
+
+    #[test]
+    fn marks_and_hints_stand_out_where_they_are_drawn() {
+        for (label, t) in looks() {
+            let more = label.ends_with("more=true");
+            let mark = if more { 4.5 } else { 3. };
+            for (name, c) in [("accent", t.accent), ("border_focused", t.border_focused)] {
+                assert!(color::reads(c, &[t.bg, t.surface], mark), "{label}: {name}");
+            }
+            let hint = if more { 4.5 } else { 3. };
+            assert!(
+                color::reads(t.placeholder, &[t.bg, t.surface], hint),
+                "{label}: placeholder"
+            );
+            if more {
+                assert!(
+                    color::reads(t.border, &[t.bg, t.surface], 3.),
+                    "{label}: border"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fields_stand_apart_from_the_dialog() {
+        for (label, t) in looks() {
+            assert!(
+                color::contrast(color::luminance(t.bg), color::luminance(t.surface))
+                    >= CHROME - 1e-3,
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn mandara_surfaces_replace_ones_only_when_the_scheme_agrees() {
+        let appearance = Appearance {
+            palette: Some(mandara_dark()),
+            ..Appearance::default()
+        };
+        let dark = Theme::with(true, &appearance);
+        assert_eq!(dark.bg, rgb(0x211e24));
+        assert_eq!(dark.surface, rgb(0x151218));
+        // A light scheme with a dark palette (Mandara mid-switch) stays One Light.
+        let light = Theme::with(false, &appearance);
+        assert_eq!(light.bg, rgb(0xebebec));
+    }
+
+    #[test]
+    fn the_desktops_accent_wins_over_mandaras() {
+        let appearance = Appearance {
+            accent: Some(rgb(0x2ec27e)),
+            palette: Some(mandara_dark()),
+            ..Appearance::default()
+        };
+        let green = Theme::with(true, &appearance);
+        let plain = Theme::with(
+            true,
+            &Appearance {
+                palette: Some(mandara_dark()),
+                ..Appearance::default()
+            },
+        );
+        assert_ne!(green.accent, plain.accent);
+        assert_eq!(
+            plain.accent,
+            color::readable(rgb(0xd8bafb), &[plain.bg, plain.surface], 3.)
+        );
+    }
+
+    #[test]
+    fn palettes_parse_hex_with_and_without_alpha() {
+        assert_eq!(hex("#ffffff"), Some(rgb(0xffffff)));
+        let translucent = hex("#00000080").unwrap();
+        assert!((translucent.a - 128. / 255.).abs() < 1e-6);
+        assert_eq!(hex("ffffff"), None);
+        assert_eq!(hex("#fff"), None);
+        assert_eq!(hex("#ggggggg"), None);
+        assert!(Palette::parse(&keys(&[("bg", "#000000")])).is_none());
+        let palette = mandara_dark();
+        assert!(palette.dark());
+        assert!(!mandara_light().dark());
+    }
+
+    #[test]
+    fn mandaras_border_is_kept_only_while_it_stands_out_like_ones() {
+        let normal = Base::mandara(&mandara_dark(), true);
+        // A translucent gray at a third of the way, as Mandara publishes it.
+        assert_eq!(
+            normal.border,
+            mandara_dark().surface.blend(hex("#958e9959").unwrap())
+        );
+        let mut stepped = mandara_dark();
+        stepped.border = None;
+        let step = Base::mandara(&stepped, true).border;
+        assert_ne!(normal.border, step);
+        let mut loud = mandara_dark();
+        loud.border = hex("#ffffff");
+        assert_eq!(Base::mandara(&loud, true).border, step);
+    }
+
+    #[test]
+    fn the_desktops_own_fonts_come_first() {
+        let chain = font_chain("KDE");
+        assert_eq!(chain[0], "Noto Sans");
+        assert_eq!(
+            &font_chain("ubuntu:GNOME")[..2],
+            ["Adwaita Sans", "Cantarell"]
+        );
+        assert_eq!(font_chain("sway"), COMMON_FONTS);
+        // Zed's own font follows them.
+        assert_eq!(chain[1], "IBM Plex Sans");
+    }
+
+    #[test]
+    fn the_desktops_font_wins_when_it_loads_else_the_chain_is_walked() {
+        let chain = font_chain("GNOME");
+        let has = |installed: &'static [&'static str]| move |f: &str| installed.contains(&f);
+        assert_eq!(
+            pick_font(Some("Ubuntu"), &chain, has(&["Ubuntu", "Cantarell"])),
+            "Ubuntu"
+        );
+        assert_eq!(
+            pick_font(Some("Ubuntu"), &chain, has(&["Cantarell", "Inter"])),
+            "Cantarell"
+        );
+        assert_eq!(
+            pick_font(None, &chain, has(&["Inter", "DejaVu Sans"])),
+            "Inter"
+        );
+        assert_eq!(pick_font(None, &chain, has(&[])), "Adwaita Sans");
     }
 }

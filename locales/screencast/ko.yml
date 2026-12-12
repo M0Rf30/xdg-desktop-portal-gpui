@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "화면 공유"
+  title: "공유할 항목 선택"
+  subtitle_app_both: "%{app}에서 화면이나 창을 공유하려고 합니다"
+  subtitle_app_window: "%{app}에서 창을 공유하려고 합니다"
+  subtitle_app_screen: "%{app}에서 화면을 공유하려고 합니다"
+  subtitle_both: "앱에서 화면이나 창을 공유하려고 합니다"
+  subtitle_window: "앱에서 창을 공유하려고 합니다"
+  subtitle_screen: "앱에서 화면을 공유하려고 합니다"
+  screens: "화면"
+  windows: "창"
+  no_screen: "공유할 화면이 없습니다"
+  no_window: "공유할 창이 없습니다"
+  virtual_title: "새 가상 모니터"
+  virtual_detail: "앱에게만 보이는 추가 디스플레이"
+  remember: "이 선택 기억"
+  share: "공유"

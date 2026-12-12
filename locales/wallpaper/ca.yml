@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Estableix el fons de pantalla"
+  title: "Estableix com a fons de pantalla"
+  subtitle: "Una aplicació vol canviar el vostre fons de pantalla."
+  desktop: "Escriptori"
+  lock_screen: "Pantalla de bloqueig"
+  both: "Ambdós"
+  set: "Estableix"

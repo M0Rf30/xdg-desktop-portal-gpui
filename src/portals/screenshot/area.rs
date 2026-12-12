@@ -10,13 +10,22 @@
 //! screenshot actions and layer surfaces without an output both pick, so the picture and the
 //! overlay always show the same screen. The selection is kept as fractions of the overlay,
 //! which makes the crop independent of the output's scale.
+//!
+//! Without niri nothing says which output a surface without an output lands on, so
+//! [`select_on`] and [`pick_on`] open one overlay per output, each on its own output and
+//! showing that output's picture; the first to be answered wins and the others are closed. A
+//! selection therefore stays within one output. Escape only reaches the overlay that has the
+//! keyboard, so a right click cancels on any of them. [`pick_on`] is the colour picker built
+//! on the same overlays: a click answers, and a chip by the pointer shows the colour under it.
 
 use std::{
     fs::File,
-    io::{self, BufReader, BufWriter},
+    io::{self, BufReader},
     path::{Path, PathBuf},
     sync::Arc,
 };
+
+use futures::future::select_all;
 
 use gpui::{
     Context, FocusHandle, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
@@ -26,8 +35,10 @@ use gpui::{
 
 use crate::{
     bridge::Ui,
+    capture::{Image, crop_rgba},
     dialog::{self, Cancel, Reply},
     theme::Theme,
+    widgets,
 };
 
 /// Smallest side, in logical pixels, a selection must have to count; a click or a twitch of
@@ -46,15 +57,75 @@ pub struct Region {
     pub bottom: f32,
 }
 
+/// What the user is asked to do on the overlay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    /// Drag a rectangle.
+    Area,
+    /// Click a pixel.
+    Color,
+}
+
 /// Shows `picture` full screen and returns what the user selected; `None` when they pressed
-/// Escape, the request was closed, or the overlay could not be opened.
-pub async fn select(ui: &Ui, picture: PathBuf) -> Option<Region> {
-    dialog::show(
+/// Escape or the request was closed. An error when the overlay could not be opened.
+pub async fn select(ui: &Ui, picture: PathBuf) -> io::Result<Option<Region>> {
+    let selected = dialog::show(
         ui,
         dialog::Options::new(rust_i18n::t!("screenshot.title").into_owned(), 0.0, 0.0).overlay(),
-        move |reply, window, cx| Overlay::new(picture.into(), reply, window, cx),
+        move |reply, window, cx| Overlay::new(picture.into(), Mode::Area, None, reply, window, cx),
     )
-    .await
+    .await;
+    Ok(selected?)
+}
+
+/// One output's overlay: the output's connector and its picture, as a file to show and as
+/// pixels to read colours from.
+pub struct Screen {
+    pub connector: String,
+    pub file: PathBuf,
+    pub image: Arc<Image>,
+}
+
+/// An overlay on every screen; returns the index of the one that was answered and the
+/// selected rectangle. `None` when the user cancelled on any of them; an error when one could
+/// not be opened.
+pub async fn select_on(ui: &Ui, screens: Vec<Screen>) -> io::Result<Option<(usize, Region)>> {
+    overlays(ui, screens, Mode::Area).await
+}
+
+/// Like [`select_on`] for one pixel: the region is empty and sits where the user clicked.
+pub async fn pick_on(ui: &Ui, screens: Vec<Screen>) -> io::Result<Option<(usize, Region)>> {
+    overlays(ui, screens, Mode::Color).await
+}
+
+async fn overlays(
+    ui: &Ui,
+    screens: Vec<Screen>,
+    mode: Mode,
+) -> io::Result<Option<(usize, Region)>> {
+    let answers = screens.into_iter().enumerate().map(|(index, screen)| {
+        let ui = ui.clone();
+        Box::pin(async move {
+            let Screen {
+                connector,
+                file,
+                image,
+            } = screen;
+            let options =
+                dialog::Options::new(rust_i18n::t!("screenshot.title").into_owned(), 0.0, 0.0)
+                    .overlay_on(connector);
+            let pixels = (mode == Mode::Color).then_some(image);
+            dialog::show(&ui, options, move |reply, window, cx| {
+                Overlay::new(file.into(), mode, pixels, reply, window, cx)
+            })
+            .await
+            .map(|region| region.map(|region| (index, region)))
+        })
+    });
+    // The first answer, cancel or failure ends it; the overlays still open are dropped, which
+    // closes them.
+    let (answer, _, _) = select_all(answers).await;
+    Ok(answer?)
 }
 
 // The overlay
@@ -62,14 +133,21 @@ pub async fn select(ui: &Ui, picture: PathBuf) -> Option<Region> {
 struct Overlay {
     focus: FocusHandle,
     picture: Arc<Path>,
+    mode: Mode,
+    /// The picture's pixels, to show the colour under the pointer ([`Mode::Color`]).
+    pixels: Option<Arc<Image>>,
     /// Where the drag started and where the pointer is now.
     drag: Option<(Point<Pixels>, Point<Pixels>)>,
+    /// Where the pointer is.
+    hover: Option<Point<Pixels>>,
     reply: Reply<Region>,
 }
 
 impl Overlay {
     fn new(
         picture: Arc<Path>,
+        mode: Mode,
+        pixels: Option<Arc<Image>>,
         reply: Reply<Region>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -79,26 +157,49 @@ impl Overlay {
         Self {
             focus,
             picture,
+            mode,
+            pixels,
             drag: None,
+            hover: None,
             reply,
         }
     }
 
     fn press(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        self.drag = Some((event.position, event.position));
-        cx.notify();
+        if self.mode == Mode::Area {
+            self.drag = Some((event.position, event.position));
+            cx.notify();
+        }
     }
 
     fn drag(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        self.hover = Some(event.position);
         if let Some((_, end)) = &mut self.drag {
             *end = event.position;
+        }
+        if self.drag.is_some() || self.mode == Mode::Color {
             cx.notify();
         }
+    }
+
+    /// The colour of the picture under `at`, from the window's position over the picture.
+    fn color_at(&self, at: Point<Pixels>, window: &Window) -> Option<[u8; 4]> {
+        let image = self.pixels.as_ref()?;
+        let size = window.viewport_size();
+        let at = region(at, at, size.width, size.height);
+        let (x, y) = pixel_at(at, image.width, image.height);
+        image.pixel(x, y)
     }
 
     /// Releasing the button answers when the rectangle is big enough, like niri's own
     /// picker; otherwise the drag is dropped and the user tries again.
     fn release(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == Mode::Color {
+            let size = window.viewport_size();
+            let at = region(event.position, event.position, size.width, size.height);
+            self.reply.send(at, window);
+            return;
+        }
         let Some((start, _)) = self.drag.take() else {
             return;
         };
@@ -148,7 +249,35 @@ impl Render for Overlay {
                 .bg(rgba(DIM))
         };
         let mut shade = div().absolute().size_full();
-        let mut hint = rust_i18n::t!("screenshot.area_hint").into_owned();
+        let mut hint = match self.mode {
+            Mode::Area => rust_i18n::t!("screenshot.area_hint"),
+            Mode::Color => rust_i18n::t!("screenshot.pick_hint"),
+        }
+        .into_owned();
+        // The colour under the pointer, with its hex code, in a chip beside it.
+        let chip = self
+            .hover
+            .filter(|_| self.mode == Mode::Color)
+            .and_then(|at| Some((at, self.color_at(at, window)?)))
+            .map(|(at, [r, g, b, _])| {
+                widgets::chip(&t)
+                    .absolute()
+                    .left(at.x + px(18.0))
+                    .top(at.y + px(18.0))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .child(
+                        div()
+                            .size(px(16.0))
+                            .rounded_sm()
+                            .border_1()
+                            .border_color(t.border)
+                            .bg(rgba(u32::from_be_bytes([r, g, b, 255]))),
+                    )
+                    .child(format!("#{r:02X}{g:02X}{b:02X}"))
+            });
         match selected {
             Some(r) => {
                 let (l, tp) = (r.left * width, r.top * height);
@@ -176,7 +305,8 @@ impl Render for Overlay {
                 )
                 .into_owned();
             }
-            None => shade = shade.child(band(0.0, 0.0, width, height)),
+            None if self.mode == Mode::Area => shade = shade.child(band(0.0, 0.0, width, height)),
+            None => {}
         }
 
         div()
@@ -192,6 +322,10 @@ impl Render for Overlay {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event, _, cx| this.press(event, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, window, _| this.reply.cancel(window)),
             )
             .on_mouse_move(cx.listener(|this, event, _, cx| this.drag(event, cx)))
             .on_mouse_up(
@@ -213,18 +347,9 @@ impl Render for Overlay {
                     .right_0()
                     .flex()
                     .justify_center()
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(t.surface)
-                            .border_1()
-                            .border_color(t.border)
-                            .text_color(t.fg)
-                            .child(hint),
-                    ),
+                    .child(widgets::chip(&t).child(hint)),
             )
+            .children(chip)
     }
 }
 
@@ -232,7 +357,7 @@ impl Render for Overlay {
 
 /// The pixel rectangle `(x, y, width, height)` of a `width` by `height` picture that
 /// `region` covers, at least one pixel in each direction and inside the picture.
-fn pixel_rect(region: Region, width: u32, height: u32) -> (u32, u32, u32, u32) {
+pub fn pixel_rect(region: Region, width: u32, height: u32) -> (u32, u32, u32, u32) {
     let span = |from: f32, to: f32, total: u32| {
         let start = ((from * total as f32).round() as u32).min(total.saturating_sub(1));
         let end = ((to * total as f32).round() as u32).clamp(start + 1, total);
@@ -243,16 +368,11 @@ fn pixel_rect(region: Region, width: u32, height: u32) -> (u32, u32, u32, u32) {
     (x, y, w, h)
 }
 
-/// The rows of an RGBA picture `width` pixels wide that fall in the rectangle.
-fn crop_rgba(data: &[u8], width: u32, (x, y, w, h): (u32, u32, u32, u32)) -> Vec<u8> {
-    let stride = width as usize * 4;
-    let (x, w) = (x as usize * 4, w as usize * 4);
-    let mut out = Vec::with_capacity(w * h as usize);
-    for row in y as usize..(y + h) as usize {
-        let start = row * stride + x;
-        out.extend_from_slice(&data[start..start + w]);
-    }
-    out
+/// The pixel of a `width` by `height` picture that the top-left corner of `region` falls in:
+/// where a click was.
+pub fn pixel_at(region: Region, width: u32, height: u32) -> (u32, u32) {
+    let at = |f: f32, total: u32| ((f * total as f32).floor() as u32).min(total.saturating_sub(1));
+    (at(region.left, width), at(region.top, height))
 }
 
 /// Replaces the PNG at `path` (as niri writes it: 8-bit RGBA) with its `region`. The new
@@ -273,24 +393,12 @@ pub fn crop(path: &Path, region: Region) -> io::Result<()> {
     let frame = reader.next_frame(&mut data).map_err(io::Error::other)?;
     let rect = pixel_rect(region, frame.width, frame.height);
     let cropped = crop_rgba(&data, frame.width, rect);
-
-    let partial = path.with_extension("png.part");
-    let written = (|| {
-        let mut encoder =
-            png::Encoder::new(BufWriter::new(File::create(&partial)?), rect.2, rect.3);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().map_err(io::Error::other)?;
-        writer
-            .write_image_data(&cropped)
-            .map_err(io::Error::other)?;
-        writer.finish().map_err(io::Error::other)?;
-        std::fs::rename(&partial, path)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&partial);
+    Image {
+        width: rect.2,
+        height: rect.3,
+        rgba: cropped,
     }
-    written
+    .write_png(path, png::Compression::default())
 }
 
 #[cfg(test)]
@@ -338,6 +446,14 @@ mod tests {
             pixel_rect(region_of(0.0, 0.0, 1.0, 1.0), 1920, 1080),
             (0, 0, 1920, 1080)
         );
+    }
+
+    #[test]
+    fn a_click_picks_the_pixel_it_is_in() {
+        // Halfway over the 4th of 10 pixels is the 4th pixel, not the 5th.
+        assert_eq!(pixel_at(region_of(0.35, 0.0, 0.35, 0.0), 10, 10), (3, 0));
+        // The far edge belongs to the last pixel.
+        assert_eq!(pixel_at(region_of(1.0, 1.0, 1.0, 1.0), 10, 5), (9, 4));
     }
 
     #[test]

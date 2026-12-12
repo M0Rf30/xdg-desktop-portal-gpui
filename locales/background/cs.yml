@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Činnost na pozadí"
+  title_unnamed: "Aplikace běží na pozadí"
+  title: "Aplikace %{name} běží na pozadí"
+  subtitle: "Nemá otevřená žádná okna. Nechte ji běžet, nebo ji ukončete."
+  quit: "Ukončit aplikaci"
+  allow_once: "Povolit jednou"
+  allow_always: "Vždy povolit"

@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "애플리케이션"
+  reply: "답장"
+  accept: "수락"
+  decline: "거절"
+  hang_up: "끊기"
+  speaker_on: "스피커 켜기"
+  speaker_off: "스피커 끄기"

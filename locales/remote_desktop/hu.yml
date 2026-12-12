@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Távirányítás"
+  title: "Engedélyezi a távirányítást?"
+  subtitle_app_screen: "%{app} irányítani szeretné ezt a számítógépet, és megosztani a képernyőjét vagy egy ablakot"
+  subtitle_app: "%{app} irányítani szeretné ezt a számítógépet"
+  subtitle_screen: "Egy alkalmazás irányítani szeretné ezt a számítógépet, és megosztani a képernyőjét vagy egy ablakot"
+  subtitle: "Egy alkalmazás irányítani szeretné ezt a számítógépet"
+  keyboard: "Billentyűzet"
+  keyboard_detail: "Billentyűk lenyomása és szöveg beírása"
+  pointer: "Egér és érintőpad"
+  pointer_detail: "A mutató mozgatása, kattintás és görgetés"
+  clipboard: "Vágólap"
+  clipboard_detail: "Az alkalmazás olvashatja a másolt tartalmat, és beillesztésre felajánlhat tartalmat"
+  remember: "Választás megjegyzése"
+  allow: "Engedélyezés"

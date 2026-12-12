@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Definir papel de parede"
+  title: "Definir como papel de parede"
+  subtitle: "Uma aplicação pretende alterar o seu papel de parede."
+  desktop: "Ambiente de trabalho"
+  lock_screen: "Ecrã de bloqueio"
+  both: "Ambos"
+  set: "Definir"

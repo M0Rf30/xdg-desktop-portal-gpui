@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Captarea intrării"
+  title: "Permiteți captarea intrării?"
+  subtitle_app: "%{app} dorește să capteze intrarea de la dispozitivele dvs. când cursorul ajunge la marginea unui ecran"
+  subtitle: "O aplicație dorește să capteze intrarea de la dispozitivele dvs. când cursorul ajunge la marginea unui ecran"
+  keyboard: "Tastatură"
+  keyboard_detail: "Primește tastele apăsate cât timp cursorul este captat"
+  pointer: "Mouse și touchpad"
+  pointer_detail: "Primește mișcarea cursorului, clicurile și derularea cât timp cursorul este captat"
+  warning: "Cât timp cursorul este captat, acest calculator nu primește intrarea dvs. până când aplicația o redă."
+  deny: "Refuză"
+  allow: "Permite"

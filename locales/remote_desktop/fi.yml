@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Etäohjaus"
+  title: "Sallitaanko etäohjaus?"
+  subtitle_app_screen: "%{app} haluaa ohjata tätä tietokonetta ja jakaa näyttösi tai ikkunan"
+  subtitle_app: "%{app} haluaa ohjata tätä tietokonetta"
+  subtitle_screen: "Sovellus haluaa ohjata tätä tietokonetta ja jakaa näyttösi tai ikkunan"
+  subtitle: "Sovellus haluaa ohjata tätä tietokonetta"
+  keyboard: "Näppäimistö"
+  keyboard_detail: "Painaa näppäimiä ja kirjoittaa tekstiä"
+  pointer: "Hiiri ja kosketuslevy"
+  pointer_detail: "Liikuttaa osoitinta, napsauttaa ja vierittää"
+  clipboard: "Leikepöytä"
+  clipboard_detail: "Anna sovelluksen lukea kopioimasi sisältö ja tarjota sisältöä liitettäväksi"
+  remember: "Muista tämä valinta"
+  allow: "Salli"

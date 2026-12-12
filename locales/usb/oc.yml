@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Autorizar l’accès USB"
+  title: "Autorizar l’accès USB ?"
+  device: "Periferic USB"
+  device_id: "Periferic USB %{id}"
+  serial: "Seria %{serial}"
+  subtitle_app_one: "%{app} vòl accedir a un periferic USB."
+  subtitle_app_other: "%{app} vòl accedir a de periferics USB."
+  subtitle_one: "Una aplicacion vòl accedir a un periferic USB."
+  subtitle_other: "Una aplicacion vòl accedir a de periferics USB."
+  read_only: "Lectura sola"
+  read_write: "Lectura e escritura"
+  warning: "L’aplicacion obten lo contraròtle dirècte dels periferics que autorizatz."
+  deny: "Refusar"
+  allow: "Autorizar"

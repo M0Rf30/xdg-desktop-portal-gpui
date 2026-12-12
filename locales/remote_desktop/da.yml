@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Fjernstyring"
+  title: "Tillad fjernstyring?"
+  subtitle_app_screen: "%{app} vil styre denne computer og dele din skærm eller et vindue"
+  subtitle_app: "%{app} vil styre denne computer"
+  subtitle_screen: "Et program vil styre denne computer og dele din skærm eller et vindue"
+  subtitle: "Et program vil styre denne computer"
+  keyboard: "Tastatur"
+  keyboard_detail: "Trykke på taster og skrive tekst"
+  pointer: "Mus og pegefelt"
+  pointer_detail: "Flytte markøren, klikke og rulle"
+  clipboard: "Udklipsholder"
+  clipboard_detail: "Lad programmet læse, hvad du kopierer, og tilbyde indhold til indsætning"
+  remember: "Husk dette valg"
+  allow: "Tillad"

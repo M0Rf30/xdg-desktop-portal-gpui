@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Aplikácia"
+  reply: "Odpovedať"
+  accept: "Prijať"
+  decline: "Odmietnuť"
+  hang_up: "Zavesiť"
+  speaker_on: "Reproduktor zapnutý"
+  speaker_off: "Reproduktor vypnutý"

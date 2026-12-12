@@ -1,0 +1,41 @@
+_version: 1
+global_shortcuts:
+  window_title: "ปุ่มลัดกลาง"
+  title: "ตั้งค่าปุ่มลัดกลาง"
+  title_app: "ตั้งค่าปุ่มลัดกลางสำหรับ %{app}"
+  title_configure: "ปุ่มลัดกลาง"
+  title_configure_app: "ปุ่มลัดกลางของ %{app}"
+  subtitle: "เลือกปุ่มที่ใช้เรียกแต่ละการทำงาน แม้แอปจะไม่ได้อยู่เบื้องหน้า"
+  hint: "คลิกที่ช่องแล้วกดปุ่ม กด Backspace เพื่อล้างค่า กด Esc เพื่อหยุด"
+  not_set: "ยังไม่ได้ตั้งค่า"
+  press_keys: "กดปุ่ม…"
+  clash: "ปุ่มซ้ำกับ “%{other}”"
+  needs_modifier: "เพิ่ม Ctrl, Alt หรือ Super ให้กับปุ่มนี้"
+  missing_include: "niri ยังไม่โหลดไฟล์ปุ่มลัด ปุ่มเหล่านี้จึงไม่ทำงาน เพิ่มบรรทัดนี้ที่ท้ายไฟล์ตั้งค่า niri ของคุณ:"
+  unusual_path: "ไม่สามารถสั่งให้ %{compositor} เรียกใช้ %{path} ได้ เพราะชื่อมีช่องว่างหรืออักขระพิเศษ ปุ่มเหล่านี้จึงไม่ทำงาน ติดตั้งพอร์ทัลในพาธที่ประกอบด้วยตัวอักษร ตัวเลข และ . _ - / เท่านั้น"
+  copy: "คัดลอก"
+  copied: "คัดลอกแล้ว"
+  cancel: "ยกเลิก"
+  bind: "ตั้งค่า"
+  save: "บันทึก"
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Shift
+    super: Super
+    return: Enter
+    backspace: Backspace
+    delete: Delete
+    escape: Esc
+    tab: Tab
+    space: Space
+    up: "↑"
+    down: "↓"
+    left: "←"
+    right: "→"
+    home: Home
+    end: End
+    page_up: Page Up
+    page_down: Page Down
+    insert: Insert
+    print: Print Screen

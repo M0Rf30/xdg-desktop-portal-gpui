@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Dobrir amb"
+  title: "Causir una aplicacion"
+  title_file: "Dobrir « %{name} » amb"
+  subtitle_both: "%{description} · demandat per %{requester}"
+  subtitle_requester: "Demandat per %{requester}"
+  none_can_open: "Cap d’aplicacion pòt dobrir aquò"
+  no_match: "Cap d’aplicacion correspond"
+  search: "Cercar d’aplicacions"
+  remember: "Utilizar totjorn per aquel tipe de fichièr"
+  open: "Dobrir"

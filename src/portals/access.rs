@@ -25,7 +25,7 @@ use crate::{
     dialog::{self, Cancel, Confirm, Reply},
     request::{self, Results},
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 actions!(access, [NextControl, PreviousControl]);
@@ -79,7 +79,7 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         title: String,
         subtitle: String,
         body: String,
@@ -113,12 +113,14 @@ impl Portal {
             let answer = dialog::show(
                 &ui,
                 dialog::Options::new(t!("access.window_title").into_owned(), 460.0, height)
-                    .resizable(),
+                    .resizable()
+                    .parent(&parent_window),
                 move |reply, window, cx| AccessDialog::new(spec, reply, window, cx),
             )
             .await;
-            let Some(Answer(choices)) = answer else {
-                return request::cancelled();
+            let Answer(choices) = match dialog::answered(answer) {
+                Ok(answer) => answer,
+                Err(response) => return response,
             };
             let mut results = Results::new();
             results.insert(
@@ -292,13 +294,14 @@ impl AccessDialog {
         Some(
             div()
                 .flex()
+                .mirrored()
                 .items_center()
                 .gap_2()
                 .child(widgets::app_icon(app.icon.clone(), &app.name, 24.0, t))
                 .child(
                     div()
                         .text_sm()
-                        .text_color(t.fg_2)
+                        .text_color(t.fg)
                         .truncate()
                         .child(SharedString::from(app.name.clone())),
                 ),
@@ -313,18 +316,14 @@ impl AccessDialog {
                 let row = self
                     .ring(("choice", ci * 1000), &self.choice_focus[ci][0], t)
                     .flex()
+                    .mirrored()
                     .items_center()
                     .gap_2()
                     .px_2()
                     .py_1()
                     .cursor_pointer()
                     .child(widgets::checkbox(("choice-box", ci), on, t))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(t.fg_2)
-                            .child(choice.label.clone()),
-                    )
+                    .child(div().text_sm().text_color(t.fg).child(choice.label.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| this.select(ci, 0, cx)))
                     .on_action(cx.listener(move |this, _: &Confirm, _, cx| this.select(ci, 0, cx)));
                 rows.push(row.into_any_element());
@@ -345,13 +344,14 @@ impl AccessDialog {
                         t,
                     )
                     .flex()
+                    .mirrored()
                     .items_center()
                     .gap_2()
                     .px_2()
                     .py_1()
                     .cursor_pointer()
                     .child(radio(on, t))
-                    .child(div().text_sm().text_color(t.fg_2).child(label.clone()))
+                    .child(div().text_sm().text_color(t.fg).child(label.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| this.select(ci, oi, cx)))
                     .on_action(cx.listener(move |this, _: &Confirm, _, cx| this.select(ci, oi, cx)))
                 }));
@@ -371,9 +371,9 @@ fn radio(on: bool, t: &Theme) -> impl IntoElement + use<> {
         .size(px(18.0))
         .rounded_full()
         .border_1()
-        .border_color(if on { t.accent } else { t.muted })
+        .border_color(if on { t.accent_text } else { t.border })
         .when(on, |d| {
-            d.child(div().size(px(8.0)).rounded_full().bg(t.accent))
+            d.child(div().size(px(8.0)).rounded_full().bg(t.accent_text))
         })
 }
 
@@ -403,7 +403,7 @@ impl Render for AccessDialog {
                 d.child(
                     div()
                         .text_sm()
-                        .text_color(t.fg_2)
+                        .text_color(t.fg)
                         .child(SharedString::from(self.spec.body.clone())),
                 )
             })

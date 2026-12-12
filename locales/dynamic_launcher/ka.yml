@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "გამშვების დაყენება"
+  title: "დაემატოს ეს გამშვები?"
+  title_webapp: "დაყენდეს ეს ვებაპლიკაცია?"
+  subtitle: "%{app} ითხოვს თქვენს აპლიკაციებში გამშვების დამატებას."
+  name: "სახელი"
+  install: "დაყენება"

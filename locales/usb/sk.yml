@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Povoliť prístup k USB"
+  title: "Povoliť prístup k USB?"
+  device: "Zariadenie USB"
+  device_id: "Zariadenie USB %{id}"
+  serial: "Sériové číslo %{serial}"
+  subtitle_app_one: "Aplikácia %{app} chce pristupovať k zariadeniu USB."
+  subtitle_app_other: "Aplikácia %{app} chce pristupovať k zariadeniam USB."
+  subtitle_one: "Aplikácia chce pristupovať k zariadeniu USB."
+  subtitle_other: "Aplikácia chce pristupovať k zariadeniam USB."
+  read_only: "Iba na čítanie"
+  read_write: "Čítanie a zápis"
+  warning: "Aplikácia získa priamu kontrolu nad zariadeniami, ktoré povolíte."
+  deny: "Zamietnuť"
+  allow: "Povoliť"

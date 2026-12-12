@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Captura d'entrada"
+  title: "Voleu permetre la captura d'entrada?"
+  subtitle_app: "%{app} vol capturar l'entrada dels vostres dispositius quan el punter arribi a la vora d'una pantalla"
+  subtitle: "Una aplicació vol capturar l'entrada dels vostres dispositius quan el punter arribi a la vora d'una pantalla"
+  keyboard: "Teclat"
+  keyboard_detail: "Rebre les tecles que premeu mentre el punter està capturat"
+  pointer: "Ratolí i ratolí tàctil"
+  pointer_detail: "Rebre el moviment del punter, els clics i el desplaçament mentre el punter està capturat"
+  warning: "Mentre el punter està capturat, aquest ordinador deixa de rebre la vostra entrada fins que l'aplicació la retorni."
+  deny: "Denega"
+  allow: "Permet"

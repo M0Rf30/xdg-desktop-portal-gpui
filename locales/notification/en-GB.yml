@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: Application
+  reply: Reply
+  accept: Accept
+  decline: Decline
+  hang_up: Hang up
+  speaker_on: Speaker on
+  speaker_off: Speaker off

@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Partager les informations utilisateur"
+  title: "Partager vos informations ?"
+  title_app: "Partager vos informations avec %{app} ?"
+  name: "Nom"
+  name_placeholder: "Votre nom"
+  username: "Nom d’utilisateur"
+  share_picture: "Partager mon image"
+  dont_share: "Ne pas partager"
+  share: "Partager"

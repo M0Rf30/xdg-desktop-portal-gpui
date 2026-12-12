@@ -17,7 +17,7 @@ use freedesktop_desktop_entry::get_languages_from_env;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use zbus::{Connection, OwnedObjectPath, OwnedVariant};
 
-use super::account::file_uri;
+use super::file_chooser::paths::uri as file_uri;
 use crate::{
     bridge::{Ui, unblock},
     desktop,

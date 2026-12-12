@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Partajarea ecranului"
+  title: "Alegeți ce să partajați"
+  subtitle_app_both: "%{app} dorește să partajeze ecranul sau o fereastră"
+  subtitle_app_window: "%{app} dorește să partajeze o fereastră"
+  subtitle_app_screen: "%{app} dorește să partajeze ecranul"
+  subtitle_both: "O aplicație dorește să partajeze ecranul sau o fereastră"
+  subtitle_window: "O aplicație dorește să partajeze o fereastră"
+  subtitle_screen: "O aplicație dorește să partajeze ecranul"
+  screens: "Ecrane"
+  windows: "Ferestre"
+  no_screen: "Niciun ecran de partajat"
+  no_window: "Nicio fereastră de partajat"
+  virtual_title: "Monitor virtual nou"
+  virtual_detail: "Un ecran suplimentar vizibil doar pentru aplicație"
+  remember: "Ține minte această alegere"
+  share: "Partajează"

@@ -3,7 +3,11 @@
 //! the end of the session.
 //!
 //! * Idle goes to the compositor's `org.freedesktop.ScreenSaver` (niri keeps the screen on
-//!   while the cookie is held); logind's `idle` lock stands in when there is none.
+//!   while the cookie is held). Without that service the idle daemons of wlroots-style
+//!   compositors (swayidle, ...) only listen to `zwp_idle_inhibit_manager_v1`, so one
+//!   process-wide inhibitor on an invisible layer surface is held while any app inhibits
+//!   idle ([`crate::idle_inhibit`]), next to logind's `idle` lock, which hypridle honours.
+//!   Without the Wayland protocols only the logind lock remains.
 //! * Suspend and logout are logind `block` inhibitors (`sleep` and `shutdown`), held as the
 //!   file descriptor logind returns. logind has no "switch user" lock, so that flag is
 //!   accepted and holds nothing.
@@ -73,6 +77,8 @@ enum Phase {
 struct Held {
     /// `org.freedesktop.ScreenSaver` cookie.
     cookie: Option<u32>,
+    /// Share of the process-wide Wayland idle inhibitor; released on drop.
+    wayland: Option<crate::idle_inhibit::Lease>,
     /// logind inhibitor; the lock lasts as long as the descriptor is open.
     lock: Option<OwnedFd>,
 }
@@ -190,7 +196,25 @@ impl Hub {
             match cookie {
                 Ok(cookie) => held.cookie = Some(cookie),
                 Err(e) => {
-                    log::info!("no screensaver service ({e}); using a logind idle lock");
+                    let wayland = crate::bridge::unblock(crate::idle_inhibit::acquire).await;
+                    static ANNOUNCED: std::sync::Once = std::sync::Once::new();
+                    match wayland {
+                        Ok(lease) => {
+                            ANNOUNCED.call_once(|| {
+                                log::info!(
+                                    "no screensaver service ({e}); inhibiting idle through \
+                                     zwp_idle_inhibit_manager_v1 and a logind idle lock"
+                                );
+                            });
+                            held.wayland = Some(lease);
+                        }
+                        Err(why) => ANNOUNCED.call_once(|| {
+                            log::info!(
+                                "no screensaver service ({e}) and no Wayland idle inhibitor \
+                                 ({why}); using a logind idle lock"
+                            );
+                        }),
+                    }
                     what.push("idle");
                 }
             }
@@ -211,7 +235,7 @@ impl Hub {
             }
         }
         let wanted = flags & (LOGOUT | SUSPEND | IDLE) != 0;
-        if wanted && held.cookie.is_none() && held.lock.is_none() {
+        if wanted && held.cookie.is_none() && held.lock.is_none() && held.wayland.is_none() {
             return Err(failures.join("; "));
         }
         for failure in failures {
@@ -222,6 +246,7 @@ impl Hub {
 
     async fn release(&self, held: Held) {
         drop(held.lock);
+        drop(held.wayland);
         if let Some(cookie) = held.cookie {
             let released: zbus::Result<()> =
                 async { self.screensaver().await?.call("UnInhibit", &cookie).await }.await;

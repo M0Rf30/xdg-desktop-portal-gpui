@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Ustaw tapetę"
+  title: "Ustaw jako tapetę"
+  subtitle: "Aplikacja chce zmienić Twoją tapetę."
+  desktop: "Pulpit"
+  lock_screen: "Ekran blokady"
+  both: "Oba"
+  set: "Ustaw"

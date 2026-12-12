@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Sdílení údajů o uživateli"
+  title: "Sdílet vaše údaje?"
+  title_app: "Sdílet vaše údaje s aplikací %{app}?"
+  name: "Jméno"
+  name_placeholder: "Vaše jméno"
+  username: "Uživatelské jméno"
+  share_picture: "Sdílet můj obrázek"
+  dont_share: "Nesdílet"
+  share: "Sdílet"

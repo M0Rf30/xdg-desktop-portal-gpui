@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "アプリで開く"
+  title: "アプリケーションを選択"
+  title_file: "「%{name}」を開くアプリ"
+  subtitle_both: "%{description} · %{requester} からのリクエスト"
+  subtitle_requester: "%{requester} からのリクエスト"
+  none_can_open: "これを開けるアプリケーションがありません"
+  no_match: "一致するアプリケーションがありません"
+  search: "アプリケーションを検索"
+  remember: "このタイプのファイルには常にこれを使う"
+  open: "開く"

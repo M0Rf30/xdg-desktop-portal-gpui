@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Skärmdelning"
+  title: "Välj vad som ska delas"
+  subtitle_app_both: "%{app} vill dela din skärm eller ett fönster"
+  subtitle_app_window: "%{app} vill dela ett fönster"
+  subtitle_app_screen: "%{app} vill dela din skärm"
+  subtitle_both: "Ett program vill dela din skärm eller ett fönster"
+  subtitle_window: "Ett program vill dela ett fönster"
+  subtitle_screen: "Ett program vill dela din skärm"
+  screens: "Skärmar"
+  windows: "Fönster"
+  no_screen: "Ingen skärm att dela"
+  no_window: "Inget fönster att dela"
+  virtual_title: "Ny virtuell bildskärm"
+  virtual_detail: "En extra skärm som bara programmet ser"
+  remember: "Kom ihåg det här valet"
+  share: "Dela"

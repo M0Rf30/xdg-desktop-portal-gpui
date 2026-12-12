@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Aplikazioa"
+  reply: "Erantzun"
+  accept: "Onartu"
+  decline: "Baztertu"
+  hang_up: "Eseki"
+  speaker_on: "Bozgorailua aktibatuta"
+  speaker_off: "Bozgorailua desaktibatuta"

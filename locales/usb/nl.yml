@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "USB-toegang toestaan"
+  title: "USB-toegang toestaan?"
+  device: "USB-apparaat"
+  device_id: "USB-apparaat %{id}"
+  serial: "Serienummer %{serial}"
+  subtitle_app_one: "%{app} wil toegang tot een USB-apparaat."
+  subtitle_app_other: "%{app} wil toegang tot USB-apparaten."
+  subtitle_one: "Een toepassing wil toegang tot een USB-apparaat."
+  subtitle_other: "Een toepassing wil toegang tot USB-apparaten."
+  read_only: "Alleen lezen"
+  read_write: "Lezen en schrijven"
+  warning: "De toepassing krijgt directe controle over de apparaten die je toestaat."
+  deny: "Weigeren"
+  allow: "Toestaan"

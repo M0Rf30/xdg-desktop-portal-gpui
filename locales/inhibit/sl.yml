@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Program"
+  default_reason: "Program je zaprosil, da ostane dejaven"
+  shutdown_reason: "Programom omogoča shranjevanje dela pred koncem seje"

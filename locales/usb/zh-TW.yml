@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "允許 USB 存取"
+  title: "要允許 USB 存取嗎？"
+  device: "USB 裝置"
+  device_id: "USB 裝置 %{id}"
+  serial: "序號 %{serial}"
+  subtitle_app_one: "%{app} 想要存取 USB 裝置。"
+  subtitle_app_other: "%{app} 想要存取 USB 裝置。"
+  subtitle_one: "有應用程式想要存取 USB 裝置。"
+  subtitle_other: "有應用程式想要存取 USB 裝置。"
+  read_only: "唯讀"
+  read_write: "讀取與寫入"
+  warning: "應用程式將直接控制您允許的裝置。"
+  deny: "拒絕"
+  allow: "允許"

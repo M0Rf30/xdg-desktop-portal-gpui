@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Instalēt palaidēju"
+  title: "Pievienot šo palaidēju?"
+  title_webapp: "Instalēt šo tīmekļa lietotni?"
+  subtitle: "%{app} vēlas pievienot palaidēju jūsu lietotnēm."
+  name: "Nosaukums"
+  install: "Instalēt"

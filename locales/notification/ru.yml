@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Приложение"
+  reply: "Ответить"
+  accept: "Принять"
+  decline: "Отклонить"
+  hang_up: "Завершить вызов"
+  speaker_on: "Громкая связь включена"
+  speaker_off: "Громкая связь выключена"

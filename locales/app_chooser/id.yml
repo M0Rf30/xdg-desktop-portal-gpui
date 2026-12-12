@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Buka Dengan"
+  title: "Pilih aplikasi"
+  title_file: "Buka “%{name}” dengan"
+  subtitle_both: "%{description} · diminta oleh %{requester}"
+  subtitle_requester: "Diminta oleh %{requester}"
+  none_can_open: "Tidak ada aplikasi yang dapat membukanya"
+  no_match: "Tidak ada aplikasi yang cocok"
+  search: "Cari aplikasi"
+  remember: "Selalu gunakan untuk jenis berkas ini"
+  open: "Buka"

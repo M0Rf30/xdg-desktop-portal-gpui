@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Háttérkép beállítása"
+  title: "Beállítás háttérképként"
+  subtitle: "Egy alkalmazás meg szeretné változtatni a háttérképét."
+  desktop: "Asztal"
+  lock_screen: "Zárolási képernyő"
+  both: "Mindkettő"
+  set: "Beállítás"

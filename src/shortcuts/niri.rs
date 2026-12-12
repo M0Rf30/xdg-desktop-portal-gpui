@@ -55,7 +55,7 @@ impl Niri {
         watch(messages.clone(), connected.clone());
         let worker = Worker {
             file,
-            exe: executable(),
+            exe: super::executable(),
             config: kdl::niri_config(),
             inbox,
             backlog: VecDeque::new(),
@@ -97,32 +97,6 @@ pub fn missing_include(file: &Path) -> Option<String> {
     let config = kdl::niri_config();
     let home = std::env::var_os("HOME").map(PathBuf::from);
     (!kdl::includes_file(&config, file)).then(|| kdl::include_line(file, home.as_deref()))
-}
-
-/// This binary's path, which the binds run. `current_exe` appends " (deleted)" after a
-/// package update replaced the file; the new one is at the same path.
-fn executable() -> PathBuf {
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("xdg-desktop-portal-gpui"));
-    match exe.to_str().and_then(|p| p.strip_suffix(" (deleted)")) {
-        Some(path) => PathBuf::from(path),
-        None => exe,
-    }
-}
-
-/// Splits `binds` into one bind per niri key. Two shortcuts of one application with the same
-/// id are the same bind (two sessions of one app); a different shortcut on a key that is
-/// taken loses it, and comes back as the second list.
-pub fn dedupe(binds: Vec<Bind>) -> (Vec<Bind>, Vec<Bind>) {
-    let mut kept: Vec<Bind> = Vec::new();
-    let mut lost = Vec::new();
-    for bind in binds {
-        match kept.iter().find(|k| k.trigger == bind.trigger) {
-            None => kept.push(bind),
-            Some(k) if k.app_id == bind.app_id && k.shortcut_id == bind.shortcut_id => {}
-            Some(_) => lost.push(bind),
-        }
-    }
-    (kept, lost)
 }
 
 /// What taking the new binds back one by one found.
@@ -456,30 +430,6 @@ mod tests {
         );
         assert_eq!(config_loaded(r#"{"WindowsChanged":{"windows":[]}}"#), None);
         assert_eq!(config_loaded("not json"), None);
-    }
-
-    #[test]
-    fn a_taken_key_goes_to_the_first_shortcut() {
-        let (kept, lost) = dedupe(vec![
-            bind_of("a", "one", "CTRL+x"),
-            bind_of("b", "two", "CTRL+x"),
-            bind_of("b", "three", "ctrl+y"),
-        ]);
-        assert_eq!(
-            kept,
-            [
-                bind_of("a", "one", "CTRL+x"),
-                bind_of("b", "three", "CTRL+y")
-            ]
-        );
-        assert_eq!(lost, [bind_of("b", "two", "CTRL+x")]);
-    }
-
-    #[test]
-    fn two_sessions_of_one_shortcut_share_the_bind() {
-        let (kept, lost) = dedupe(vec![bind("one", "CTRL+x"), bind("one", "CTRL+x")]);
-        assert_eq!(kept.len(), 1);
-        assert!(lost.is_empty());
     }
 
     /// A niri that refuses `bad` and nothing else.

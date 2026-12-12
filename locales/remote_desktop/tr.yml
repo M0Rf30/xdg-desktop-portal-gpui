@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Uzaktan Denetim"
+  title: "Uzaktan denetime izin verilsin mi?"
+  subtitle_app_screen: "%{app}, bu bilgisayarı denetlemek ve ekranınızı veya bir pencereyi paylaşmak istiyor"
+  subtitle_app: "%{app}, bu bilgisayarı denetlemek istiyor"
+  subtitle_screen: "Bir uygulama bu bilgisayarı denetlemek ve ekranınızı veya bir pencereyi paylaşmak istiyor"
+  subtitle: "Bir uygulama bu bilgisayarı denetlemek istiyor"
+  keyboard: "Klavye"
+  keyboard_detail: "Tuşlara basma ve metin yazma"
+  pointer: "Fare ve dokunmatik yüzey"
+  pointer_detail: "İmleci hareket ettirme, tıklama ve kaydırma"
+  clipboard: "Pano"
+  clipboard_detail: "Uygulamanın kopyaladıklarınızı okumasına ve yapıştırmak için içerik sunmasına izin ver"
+  remember: "Bu seçimi anımsa"
+  allow: "İzin Ver"

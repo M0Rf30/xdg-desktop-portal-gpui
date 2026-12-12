@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "יישום"
+  reply: "השב"
+  accept: "קבל"
+  decline: "דחה"
+  hang_up: "נתק"
+  speaker_on: "רמקול פועל"
+  speaker_off: "רמקול כבוי"

@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Salli USB-pääsy"
+  title: "Sallitaanko USB-pääsy?"
+  device: "USB-laite"
+  device_id: "USB-laite %{id}"
+  serial: "Sarjanumero %{serial}"
+  subtitle_app_one: "%{app} haluaa käyttää USB-laitetta."
+  subtitle_app_other: "%{app} haluaa käyttää USB-laitteita."
+  subtitle_one: "Sovellus haluaa käyttää USB-laitetta."
+  subtitle_other: "Sovellus haluaa käyttää USB-laitteita."
+  read_only: "Vain luku"
+  read_write: "Luku ja kirjoitus"
+  warning: "Sovellus saa suoran hallinnan sallimiisi laitteisiin."
+  deny: "Estä"
+  allow: "Salli"

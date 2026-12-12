@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "应用程序"
+  reply: "回复"
+  accept: "接听"
+  decline: "拒接"
+  hang_up: "挂断"
+  speaker_on: "打开扬声器"
+  speaker_off: "关闭扬声器"

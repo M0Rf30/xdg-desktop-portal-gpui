@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "背景活動"
+  title_unnamed: "有應用程式正在背景執行"
+  title: "%{name} 正在背景執行"
+  subtitle: "它沒有開啟的視窗。您可以讓它繼續執行，或將它結束。"
+  quit: "結束應用程式"
+  allow_once: "允許一次"
+  allow_always: "一律允許"

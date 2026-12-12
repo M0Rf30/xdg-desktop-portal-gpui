@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Taustatoiminta"
+  title_unnamed: "Sovellus on käynnissä taustalla"
+  title: "%{name} on käynnissä taustalla"
+  subtitle: "Sillä ei ole avoimia ikkunoita. Anna sen jatkaa käynnissä tai lopeta se."
+  quit: "Lopeta sovellus"
+  allow_once: "Salli kerran"
+  allow_always: "Salli aina"

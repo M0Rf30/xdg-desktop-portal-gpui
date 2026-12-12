@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "อนุญาตการเข้าถึง USB"
+  title: "อนุญาตการเข้าถึง USB หรือไม่?"
+  device: "อุปกรณ์ USB"
+  device_id: "อุปกรณ์ USB %{id}"
+  serial: "ซีเรียล %{serial}"
+  subtitle_app_one: "%{app} ต้องการเข้าถึงอุปกรณ์ USB"
+  subtitle_app_other: "%{app} ต้องการเข้าถึงอุปกรณ์ USB"
+  subtitle_one: "มีแอปพลิเคชันต้องการเข้าถึงอุปกรณ์ USB"
+  subtitle_other: "มีแอปพลิเคชันต้องการเข้าถึงอุปกรณ์ USB"
+  read_only: "อ่านอย่างเดียว"
+  read_write: "อ่านและเขียน"
+  warning: "แอปจะได้ควบคุมอุปกรณ์ที่คุณอนุญาตโดยตรง"
+  deny: "ปฏิเสธ"
+  allow: "อนุญาต"

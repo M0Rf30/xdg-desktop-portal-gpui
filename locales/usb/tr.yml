@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "USB Erişimine İzin Ver"
+  title: "USB erişimine izin verilsin mi?"
+  device: "USB aygıtı"
+  device_id: "USB aygıtı %{id}"
+  serial: "Seri no. %{serial}"
+  subtitle_app_one: "%{app}, bir USB aygıtına erişmek istiyor."
+  subtitle_app_other: "%{app}, USB aygıtlarına erişmek istiyor."
+  subtitle_one: "Bir uygulama bir USB aygıtına erişmek istiyor."
+  subtitle_other: "Bir uygulama USB aygıtlarına erişmek istiyor."
+  read_only: "Salt okunur"
+  read_write: "Okuma ve yazma"
+  warning: "Uygulama, izin verdiğiniz aygıtların doğrudan denetimini alır."
+  deny: "Reddet"
+  allow: "İzin Ver"

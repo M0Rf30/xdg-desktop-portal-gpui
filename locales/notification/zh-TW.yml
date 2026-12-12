@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "應用程式"
+  reply: "回覆"
+  accept: "接聽"
+  decline: "拒接"
+  hang_up: "掛斷"
+  speaker_on: "開啟喇叭"
+  speaker_off: "關閉喇叭"

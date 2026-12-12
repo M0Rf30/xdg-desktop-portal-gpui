@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Udostępnianie danych użytkownika"
+  title: "Udostępnić swoje dane?"
+  title_app: "Udostępnić swoje dane aplikacji %{app}?"
+  name: "Imię"
+  name_placeholder: "Twoje imię"
+  username: "Nazwa użytkownika"
+  share_picture: "Udostępnij moje zdjęcie"
+  dont_share: "Nie udostępniaj"
+  share: "Udostępnij"

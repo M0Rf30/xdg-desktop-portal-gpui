@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Näytön jakaminen"
+  title: "Valitse jaettava"
+  subtitle_app_both: "%{app} haluaa jakaa näyttösi tai ikkunan"
+  subtitle_app_window: "%{app} haluaa jakaa ikkunan"
+  subtitle_app_screen: "%{app} haluaa jakaa näyttösi"
+  subtitle_both: "Sovellus haluaa jakaa näyttösi tai ikkunan"
+  subtitle_window: "Sovellus haluaa jakaa ikkunan"
+  subtitle_screen: "Sovellus haluaa jakaa näyttösi"
+  screens: "Näytöt"
+  windows: "Ikkunat"
+  no_screen: "Ei jaettavaa näyttöä"
+  no_window: "Ei jaettavaa ikkunaa"
+  virtual_title: "Uusi virtuaalinäyttö"
+  virtual_detail: "Lisänäyttö, jonka vain sovellus näkee"
+  remember: "Muista tämä valinta"
+  share: "Jaa"

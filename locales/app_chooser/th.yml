@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "เปิดด้วย"
+  title: "เลือกแอปพลิเคชัน"
+  title_file: "เปิด “%{name}” ด้วย"
+  subtitle_both: "%{description} · ร้องขอโดย %{requester}"
+  subtitle_requester: "ร้องขอโดย %{requester}"
+  none_can_open: "ไม่มีแอปพลิเคชันที่เปิดสิ่งนี้ได้"
+  no_match: "ไม่มีแอปพลิเคชันที่ตรงกัน"
+  search: "ค้นหาแอปพลิเคชัน"
+  remember: "ใช้กับไฟล์ประเภทนี้เสมอ"
+  open: "เปิด"

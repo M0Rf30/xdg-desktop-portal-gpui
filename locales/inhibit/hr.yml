@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Aplikacija"
+  default_reason: "Aplikacija je zatražila da ostane aktivna"
+  shutdown_reason: "Omogućuje aplikacijama da spreme rad prije završetka sesije"

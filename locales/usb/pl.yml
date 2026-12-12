@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Zezwól na dostęp do USB"
+  title: "Zezwolić na dostęp do USB?"
+  device: "Urządzenie USB"
+  device_id: "Urządzenie USB %{id}"
+  serial: "Numer seryjny %{serial}"
+  subtitle_app_one: "%{app} chce uzyskać dostęp do urządzenia USB."
+  subtitle_app_other: "%{app} chce uzyskać dostęp do urządzeń USB."
+  subtitle_one: "Aplikacja chce uzyskać dostęp do urządzenia USB."
+  subtitle_other: "Aplikacja chce uzyskać dostęp do urządzeń USB."
+  read_only: "Tylko odczyt"
+  read_write: "Odczyt i zapis"
+  warning: "Aplikacja uzyska bezpośrednią kontrolę nad urządzeniami, na które zezwolisz."
+  deny: "Odmów"
+  allow: "Zezwól"

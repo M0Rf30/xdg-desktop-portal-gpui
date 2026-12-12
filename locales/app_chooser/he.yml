@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "פתיחה באמצעות"
+  title: "בחירת יישום"
+  title_file: "פתיחת “%{name}” באמצעות"
+  subtitle_both: "%{description} · התבקש על ידי %{requester}"
+  subtitle_requester: "התבקש על ידי %{requester}"
+  none_can_open: "אין יישום שיכול לפתוח זאת"
+  no_match: "אין יישום תואם"
+  search: "חיפוש יישומים"
+  remember: "להשתמש תמיד עבור סוג קובץ זה"
+  open: "פתח"

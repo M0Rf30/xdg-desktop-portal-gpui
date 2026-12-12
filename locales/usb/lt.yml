@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Leisti USB prieigą"
+  title: "Leisti USB prieigą?"
+  device: "USB įrenginys"
+  device_id: "USB įrenginys %{id}"
+  serial: "Serijos nr. %{serial}"
+  subtitle_app_one: "„%{app}“ nori pasiekti USB įrenginį."
+  subtitle_app_other: "„%{app}“ nori pasiekti USB įrenginius."
+  subtitle_one: "Programa nori pasiekti USB įrenginį."
+  subtitle_other: "Programa nori pasiekti USB įrenginius."
+  read_only: "Tik skaitymas"
+  read_write: "Skaitymas ir rašymas"
+  warning: "Programa gauna tiesioginį jūsų leidžiamų įrenginių valdymą."
+  deny: "Neleisti"
+  allow: "Leisti"

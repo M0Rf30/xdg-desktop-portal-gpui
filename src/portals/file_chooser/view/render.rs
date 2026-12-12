@@ -25,7 +25,7 @@ use crate::{
         places::Section,
     },
     theme::Theme,
-    widgets::{self, HEIGHT, Kind, sized},
+    widgets::{self, HEIGHT, Kind, Mirrored, sized},
 };
 
 /// The key context of the dialog's root: the shared dialog one and ours.
@@ -63,7 +63,7 @@ fn icon_button(
     active: bool,
     t: &Theme,
 ) -> Stateful<Div> {
-    let hover = t.surface_2;
+    let hover = t.hover;
     let tip = SharedString::from(tip);
     div()
         .id(id)
@@ -88,6 +88,7 @@ impl Render for Chooser {
         let mode = self.spec.mode;
         let main = div()
             .flex()
+            .mirrored()
             .flex_1()
             .min_h_0()
             .gap_3()
@@ -173,6 +174,7 @@ impl Chooser {
         .on_click(cx.listener(|this, _, window, cx| this.toggle_new_folder(window, cx)));
         div()
             .flex()
+            .mirrored()
             .flex_none()
             .items_center()
             .gap_2()
@@ -189,14 +191,17 @@ impl Chooser {
         let mut parts: Vec<_> = self.dir.ancestors().collect();
         parts.reverse();
         let last = parts.len().saturating_sub(1);
-        let hover = t.surface_2;
+        let hover = t.hover;
         let mut bar = widgets::field_frame(false, t)
             .flex_1()
             .min_w_0()
             .overflow_hidden()
             .gap_0()
-            // Laid out from the right, so what does not fit is cut off on the left.
-            .flex_row_reverse();
+            // Laid out from the end, so what does not fit is cut off at the start: the left
+            // in a left-to-right language and, with the root at the right, the right in
+            // Arabic, Hebrew and Persian.
+            .when(crate::i18n::rtl(), |bar| bar.flex_row())
+            .when(!crate::i18n::rtl(), |bar| bar.flex_row_reverse());
         for (i, path) in parts.into_iter().enumerate().rev() {
             let label: SharedString = match path.file_name() {
                 Some(name) => name.to_string_lossy().into_owned().into(),
@@ -213,12 +218,15 @@ impl Chooser {
                     .cursor_pointer()
                     .text_color(if i == last { t.fg } else { t.muted })
                     .when(i == last, |d| d.font_weight(FontWeight::MEDIUM))
+                    // Pushes the crumbs to the right while they fit; once they do not it
+                    // gives way and the root is what is cut off.
+                    .when(i == last && crate::i18n::rtl(), |d| d.ml_auto())
                     .hover(move |s| s.bg(hover))
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| this.navigate(target.clone(), cx))),
             );
             if i > 0 {
-                bar = bar.child(widgets::icon("files-chevron-right", 12.0, t.muted));
+                bar = bar.child(widgets::icon_dir("files-chevron-right", 12.0, t.muted));
             }
         }
         bar.into_any_element()
@@ -284,14 +292,9 @@ impl Chooser {
                                     "files-file"
                                 },
                                 14.0,
-                                widgets::row_muted(selected, t),
+                                t.muted,
                             ))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_color(widgets::row_fg(selected, t))
-                                    .child(c.label.clone()),
-                            )
+                            .child(div().truncate().text_color(t.fg).child(c.label.clone()))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.apply_completion(i, cx)),
                             )
@@ -311,6 +314,7 @@ impl Chooser {
         Some(
             div()
                 .flex()
+                .mirrored()
                 .flex_none()
                 .items_center()
                 .gap_2()
@@ -369,16 +373,12 @@ impl Chooser {
             let target = place.path.clone();
             column = column.child(
                 widgets::row(("place", i), active, t)
-                    .child(widgets::icon(
-                        place.kind.icon(),
-                        16.0,
-                        widgets::row_muted(active, t),
-                    ))
+                    .child(widgets::icon(place.kind.icon(), 16.0, t.muted))
                     .child(
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_color(widgets::row_fg(active, t))
+                            .text_color(t.fg)
                             .child(place.name.clone()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| this.navigate(target.clone(), cx))),
@@ -483,6 +483,7 @@ impl Chooser {
             div()
                 .id(("sort", i))
                 .flex()
+                .mirrored()
                 .items_center()
                 .gap_1()
                 .cursor_pointer()
@@ -503,6 +504,7 @@ impl Chooser {
         };
         widgets::small(div())
             .flex()
+            .mirrored()
             .flex_none()
             .items_center()
             .gap_3()
@@ -522,7 +524,7 @@ impl Chooser {
                 cell(SortKey::Size, t.label("column_size"), 1, cx)
                     .w(sized(SIZE_COLUMN))
                     .flex_none()
-                    .justify_end(),
+                    .justify_trailing(),
             )
             .child(
                 cell(SortKey::Modified, t.label("column_modified"), 2, cx)
@@ -538,14 +540,7 @@ impl Chooser {
         let selected = self.selected.contains(&entry.name);
         let enabled = self.enabled(&entry);
         let faded = entry.hidden || !enabled;
-        let (fg, muted) = (
-            if faded {
-                t.muted
-            } else {
-                widgets::row_fg(selected, &t)
-            },
-            widgets::row_muted(selected, &t),
-        );
+        let (fg, muted) = (if faded { t.muted } else { t.fg }, t.muted);
         let icon: AnyElement = match self.icon_for(&entry.mime) {
             Some(path) => img(path)
                 .size(px(18.0))
@@ -579,7 +574,7 @@ impl Chooser {
                 widgets::small(div())
                     .w(sized(SIZE_COLUMN))
                     .flex_none()
-                    .text_right()
+                    .text_end()
                     .text_color(muted)
                     .child(if entry.is_dir {
                         String::new()
@@ -610,6 +605,7 @@ impl Chooser {
         let focused = input::focus_handle(&self.name, cx).is_focused(window);
         div()
             .flex()
+            .mirrored()
             .flex_none()
             .items_center()
             .gap_2()
@@ -667,6 +663,7 @@ impl Chooser {
             .map(|(i, choice)| match &choice.kind {
                 ChoiceKind::Combo { options, selected } => div()
                     .flex()
+                    .mirrored()
                     .items_center()
                     .gap_2()
                     .child(widgets::label(choice.label.clone(), t))
@@ -688,6 +685,7 @@ impl Chooser {
         Some(
             div()
                 .flex()
+                .mirrored()
                 .flex_none()
                 .flex_wrap()
                 .items_center()
@@ -703,11 +701,12 @@ impl Chooser {
         div()
             .id(id)
             .flex()
+            .mirrored()
             .items_center()
             .gap_2()
             .cursor_pointer()
             .child(widgets::checkbox("box", on, t))
-            .child(div().text_sm().text_color(t.fg_2).child(label))
+            .child(div().text_sm().text_color(t.fg).child(label))
     }
 
     fn footer(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -779,11 +778,12 @@ impl Chooser {
     ) -> Div {
         let id: ElementId = id.into();
         let open = self.menu == Some(menu);
-        let hover = t.surface_2;
+        let hover = t.hover;
         let label = items.get(selected).cloned().unwrap_or_default();
         let button = div()
             .id(id.clone())
             .flex()
+            .mirrored()
             .items_center()
             .gap(sized(6.0))
             .h(sized(HEIGHT))
@@ -854,7 +854,7 @@ impl Chooser {
                     div()
                         .truncate()
                         .whitespace_nowrap()
-                        .text_color(widgets::row_fg(i == selected, t))
+                        .text_color(t.fg)
                         .child(text),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.pick(menu, i, cx)))

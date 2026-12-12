@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "ランチャーをインストール"
+  title: "このランチャーを追加しますか？"
+  title_webapp: "このウェブアプリをインストールしますか？"
+  subtitle: "%{app} がアプリケーションにランチャーを追加しようとしています。"
+  name: "名前"
+  install: "インストール"

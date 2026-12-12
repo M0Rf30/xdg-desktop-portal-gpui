@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Background Activity"
+  title_unnamed: "An app is running in the background"
+  title: "%{name} is running in the background"
+  subtitle: "It has no open windows. Let it keep running, or quit it."
+  quit: "Quit app"
+  allow_once: "Allow once"
+  allow_always: "Always allow"

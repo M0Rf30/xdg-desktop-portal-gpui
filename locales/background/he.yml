@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "פעילות ברקע"
+  title_unnamed: "יישום פועל ברקע"
+  title: "%{name} פועל ברקע"
+  subtitle: "אין לו חלונות פתוחים. אפשר לאפשר לו להמשיך לפעול או לסגור אותו."
+  quit: "סגור את היישום"
+  allow_once: "אפשר פעם אחת"
+  allow_always: "אפשר תמיד"

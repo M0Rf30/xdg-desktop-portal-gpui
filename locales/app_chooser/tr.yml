@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Birlikte Aç"
+  title: "Bir uygulama seçin"
+  title_file: "“%{name}” dosyasını şununla aç"
+  subtitle_both: "%{description} · isteyen: %{requester}"
+  subtitle_requester: "İsteyen: %{requester}"
+  none_can_open: "Hiçbir uygulama bunu açamıyor"
+  no_match: "Eşleşen uygulama yok"
+  search: "Uygulama ara"
+  remember: "Bu dosya türü için her zaman kullan"
+  open: "Aç"

@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Eingabeerfassung"
+  title: "Eingabeerfassung erlauben?"
+  subtitle_app: "%{app} möchte Eingaben Ihrer Geräte erfassen, wenn der Mauszeiger den Rand eines Bildschirms erreicht"
+  subtitle: "Eine Anwendung möchte Eingaben Ihrer Geräte erfassen, wenn der Mauszeiger den Rand eines Bildschirms erreicht"
+  keyboard: "Tastatur"
+  keyboard_detail: "Die gedrückten Tasten empfangen, solange der Mauszeiger erfasst ist"
+  pointer: "Maus und Touchpad"
+  pointer_detail: "Mausbewegungen, Klicks und Scrollen empfangen, solange der Mauszeiger erfasst ist"
+  warning: "Solange der Mauszeiger erfasst ist, erhält dieser Rechner Ihre Eingaben nicht mehr, bis die Anwendung sie zurückgibt."
+  deny: "Ablehnen"
+  allow: "Erlauben"

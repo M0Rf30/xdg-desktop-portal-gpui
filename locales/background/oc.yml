@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Activitat en rèire plan"
+  title_unnamed: "Una aplicacion s’executa en rèire plan"
+  title: "%{name} s’executa en rèire plan"
+  subtitle: "A pas cap de fenèstra dubèrta. Daissatz-la contunhar de s’executar o quitatz-la."
+  quit: "Quitar l’aplicacion"
+  allow_once: "Autorizar un còp"
+  allow_always: "Autorizar totjorn"

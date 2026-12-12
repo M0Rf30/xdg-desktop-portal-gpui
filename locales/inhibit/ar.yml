@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "تطبيق"
+  default_reason: "طلب تطبيق البقاء نشطًا"
+  shutdown_reason: "يتيح للتطبيقات حفظ عملها قبل انتهاء الجلسة"

@@ -1,0 +1,5 @@
+_version: 1
+access:
+  window_title: "Permitir acesso"
+  allow: "Permitir"
+  deny: "Negar"

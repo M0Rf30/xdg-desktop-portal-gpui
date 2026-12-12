@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Aplicativo"
+  reply: "Responder"
+  accept: "Aceitar"
+  decline: "Recusar"
+  hang_up: "Desligar"
+  speaker_on: "Alto-falante ligado"
+  speaker_off: "Alto-falante desligado"

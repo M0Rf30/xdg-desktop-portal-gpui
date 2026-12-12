@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Indstil baggrund"
+  title: "Indstil som baggrund"
+  subtitle: "Et program vil ændre din baggrund."
+  desktop: "Skrivebord"
+  lock_screen: "Låseskærm"
+  both: "Begge"
+  set: "Indstil"

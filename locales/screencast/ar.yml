@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "مشاركة الشاشة"
+  title: "اختر ما تريد مشاركته"
+  subtitle_app_both: "يريد %{app} مشاركة شاشتك أو إحدى نوافذك"
+  subtitle_app_window: "يريد %{app} مشاركة نافذة"
+  subtitle_app_screen: "يريد %{app} مشاركة شاشتك"
+  subtitle_both: "يريد تطبيق مشاركة شاشتك أو إحدى نوافذك"
+  subtitle_window: "يريد تطبيق مشاركة نافذة"
+  subtitle_screen: "يريد تطبيق مشاركة شاشتك"
+  screens: "الشاشات"
+  windows: "النوافذ"
+  no_screen: "لا توجد شاشة للمشاركة"
+  no_window: "لا توجد نافذة للمشاركة"
+  virtual_title: "شاشة افتراضية جديدة"
+  virtual_detail: "شاشة إضافية لا يراها سوى التطبيق"
+  remember: "تذكّر هذا الاختيار"
+  share: "شارك"

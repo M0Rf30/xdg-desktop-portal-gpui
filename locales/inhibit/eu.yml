@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Aplikazioa"
+  default_reason: "Aplikazio batek aktibo jarraitzeko eskatu du"
+  shutdown_reason: "Aplikazioei saioa amaitu aurretik lana gordetzen uzten die"

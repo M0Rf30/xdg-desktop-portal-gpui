@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Дозволи USB приступ"
+  title: "Дозволити USB приступ?"
+  device: "USB уређај"
+  device_id: "USB уређај %{id}"
+  serial: "Серијски број %{serial}"
+  subtitle_app_one: "Програм %{app} жели да приступи USB уређају."
+  subtitle_app_other: "Програм %{app} жели да приступи USB уређајима."
+  subtitle_one: "Програм жели да приступи USB уређају."
+  subtitle_other: "Програм жели да приступи USB уређајима."
+  read_only: "Само читање"
+  read_write: "Читање и писање"
+  warning: "Програм добија директну контролу над уређајима које дозволите."
+  deny: "Одбиј"
+  allow: "Дозволи"

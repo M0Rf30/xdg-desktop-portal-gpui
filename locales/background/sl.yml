@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Dejavnost v ozadju"
+  title_unnamed: "Program teče v ozadju"
+  title: "Program %{name} teče v ozadju"
+  subtitle: "Nima odprtih oken. Pustite ga teči ali ga zaprite."
+  quit: "Zapri program"
+  allow_once: "Dovoli enkrat"
+  allow_always: "Vedno dovoli"

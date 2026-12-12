@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Lietotne"
+  default_reason: "Lietotne lūdza palikt aktīva"
+  shutdown_reason: "Ļauj lietotnēm saglabāt darbu pirms sesijas beigām"

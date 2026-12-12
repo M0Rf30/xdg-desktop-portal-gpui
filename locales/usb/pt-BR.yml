@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Permitir acesso USB"
+  title: "Permitir acesso USB?"
+  device: "Dispositivo USB"
+  device_id: "Dispositivo USB %{id}"
+  serial: "Nº de série %{serial}"
+  subtitle_app_one: "%{app} quer acessar um dispositivo USB."
+  subtitle_app_other: "%{app} quer acessar dispositivos USB."
+  subtitle_one: "Um aplicativo quer acessar um dispositivo USB."
+  subtitle_other: "Um aplicativo quer acessar dispositivos USB."
+  read_only: "Somente leitura"
+  read_write: "Leitura e escrita"
+  warning: "O aplicativo obtém controle direto dos dispositivos que você permitir."
+  deny: "Negar"
+  allow: "Permitir"

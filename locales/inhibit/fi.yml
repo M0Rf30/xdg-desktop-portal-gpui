@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Sovellus"
+  default_reason: "Sovellus pyysi pysymään aktiivisena"
+  shutdown_reason: "Antaa sovellusten tallentaa työnsä ennen istunnon päättymistä"

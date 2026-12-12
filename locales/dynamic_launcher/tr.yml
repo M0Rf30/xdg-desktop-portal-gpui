@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Başlatıcıyı Kur"
+  title: "Bu başlatıcı eklensin mi?"
+  title_webapp: "Bu web uygulaması kurulsun mu?"
+  subtitle: "%{app}, uygulamalarınıza bir başlatıcı eklemek istiyor."
+  name: "Ad"
+  install: "Kur"

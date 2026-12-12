@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "שליטה מרחוק"
+  title: "לאפשר שליטה מרחוק?"
+  subtitle_app_screen: "%{app} מבקש לשלוט במחשב הזה ולשתף את המסך או חלון שלך"
+  subtitle_app: "%{app} מבקש לשלוט במחשב הזה"
+  subtitle_screen: "יישום מבקש לשלוט במחשב הזה ולשתף את המסך או חלון שלך"
+  subtitle: "יישום מבקש לשלוט במחשב הזה"
+  keyboard: "מקלדת"
+  keyboard_detail: "הקשת מקשים והקלדת טקסט"
+  pointer: "עכבר ומשטח מגע"
+  pointer_detail: "הזזת המצביע, לחיצה וגלילה"
+  clipboard: "לוח גזירים"
+  clipboard_detail: "מאפשר ליישום לקרוא את מה שהעתקת ולהציע תוכן להדבקה"
+  remember: "זכור את הבחירה הזאת"
+  allow: "אפשר"

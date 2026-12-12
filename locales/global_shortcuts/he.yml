@@ -1,0 +1,41 @@
+_version: 1
+global_shortcuts:
+  window_title: "צירופי מקשים כלליים"
+  title: "הגדרת צירופי מקשים כלליים"
+  title_app: "הגדרת צירופי מקשים כלליים עבור %{app}"
+  title_configure: "צירופי מקשים כלליים"
+  title_configure_app: "צירופי המקשים הכלליים של %{app}"
+  subtitle: "בחרו את המקשים שיפעילו כל פעולה, גם כשהיישום אינו בחזית."
+  hint: "לחצו על שדה והקישו את המקשים. Backspace מנקה אותו, Esc עוצר."
+  not_set: "לא הוגדר"
+  press_keys: "הקישו את המקשים…"
+  clash: "אותם מקשים כמו “%{other}”"
+  needs_modifier: "הוסיפו Ctrl, Alt או Super למקש הזה"
+  missing_include: "niri עדיין לא טוען את קובץ צירופי המקשים, ולכן המקשים האלה לא יעבדו. הוסיפו את השורה הבאה בסוף קובץ ההגדרות של niri:"
+  unusual_path: "לא ניתן להורות ל־%{compositor} להריץ את %{path}, כי השם שלו מכיל רווחים או תווים מיוחדים, ולכן המקשים האלה לא יעבדו. התקינו את הפורטל בנתיב שמורכב מאותיות, ספרות ו־. _ - / בלבד."
+  copy: "העתק"
+  copied: "הועתק"
+  cancel: "ביטול"
+  bind: "הגדר"
+  save: "שמור"
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Shift
+    super: Super
+    return: Enter
+    backspace: Backspace
+    delete: Delete
+    escape: Esc
+    tab: Tab
+    space: Space
+    up: "↑"
+    down: "↓"
+    left: "←"
+    right: "→"
+    home: Home
+    end: End
+    page_up: Page Up
+    page_down: Page Down
+    insert: Insert
+    print: Print Screen

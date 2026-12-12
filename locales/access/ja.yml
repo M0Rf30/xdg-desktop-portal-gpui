@@ -1,0 +1,5 @@
+_version: 1
+access:
+  window_title: "アクセスを許可"
+  allow: "許可"
+  deny: "拒否"

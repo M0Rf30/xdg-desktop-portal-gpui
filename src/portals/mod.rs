@@ -11,6 +11,7 @@ mod email;
 mod file_chooser;
 mod global_shortcuts;
 mod inhibit;
+mod input_capture;
 mod lockdown;
 mod notification;
 mod print;
@@ -45,6 +46,7 @@ pub async fn serve(ui: Ui, replace: bool) -> zbus::Result<Connection> {
         .serve_at(OBJECT_PATH, shortcuts)
         .serve_at(global_shortcuts::ACTIVATION_PATH, activation)
         .serve_at(OBJECT_PATH, inhibit::Portal::new(ui.clone()))
+        .serve_at(OBJECT_PATH, input_capture::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, lockdown::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, notification::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, print::Portal::new(ui.clone()))

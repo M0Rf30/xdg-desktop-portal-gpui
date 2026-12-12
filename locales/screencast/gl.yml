@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Compartición de pantalla"
+  title: "Escolla que compartir"
+  subtitle_app_both: "%{app} quere compartir a súa pantalla ou unha xanela"
+  subtitle_app_window: "%{app} quere compartir unha xanela"
+  subtitle_app_screen: "%{app} quere compartir a súa pantalla"
+  subtitle_both: "Unha aplicación quere compartir a súa pantalla ou unha xanela"
+  subtitle_window: "Unha aplicación quere compartir unha xanela"
+  subtitle_screen: "Unha aplicación quere compartir a súa pantalla"
+  screens: "Pantallas"
+  windows: "Xanelas"
+  no_screen: "Non hai ningunha pantalla para compartir"
+  no_window: "Non hai ningunha xanela para compartir"
+  virtual_title: "Nova pantalla virtual"
+  virtual_detail: "Unha pantalla adicional que só ve a aplicación"
+  remember: "Lembrar esta escolla"
+  share: "Compartir"

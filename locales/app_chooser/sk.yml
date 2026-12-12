@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Otvoriť pomocou"
+  title: "Vyberte aplikáciu"
+  title_file: "Otvoriť „%{name}“ pomocou"
+  subtitle_both: "%{description} · vyžaduje: %{requester}"
+  subtitle_requester: "Vyžaduje: %{requester}"
+  none_can_open: "Žiadna aplikácia to nedokáže otvoriť"
+  no_match: "Žiadna aplikácia nezodpovedá"
+  search: "Hľadať aplikácie"
+  remember: "Vždy použiť pre tento typ súborov"
+  open: "Otvoriť"

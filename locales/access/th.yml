@@ -1,0 +1,5 @@
+_version: 1
+access:
+  window_title: "อนุญาตการเข้าถึง"
+  allow: "อนุญาต"
+  deny: "ปฏิเสธ"

@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Contraròtle a distància"
+  title: "Autorizar lo contraròtle a distància ?"
+  subtitle_app_screen: "%{app} vòl contrarotlar aqueste ordenador e partejar vòstre ecran o una fenèstra"
+  subtitle_app: "%{app} vòl contrarotlar aqueste ordenador"
+  subtitle_screen: "Una aplicacion vòl contrarotlar aqueste ordenador e partejar vòstre ecran o una fenèstra"
+  subtitle: "Una aplicacion vòl contrarotlar aqueste ordenador"
+  keyboard: "Clavièr"
+  keyboard_detail: "Quichar de tòcas e picar de tèxte"
+  pointer: "Mirga e pavat tactil"
+  pointer_detail: "Desplaçar lo pointador, clicar e desfilar"
+  clipboard: "Quichapapièrs"
+  clipboard_detail: "Daissar l’aplicacion legir çò que copiatz e prepausar de contengut de pegar"
+  remember: "Se remembrar d’aquesta causida"
+  allow: "Autorizar"

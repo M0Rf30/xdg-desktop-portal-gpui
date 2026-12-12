@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Åbn med"
+  title: "Vælg et program"
+  title_file: "Åbn »%{name}« med"
+  subtitle_both: "%{description} · anmodet af %{requester}"
+  subtitle_requester: "Anmodet af %{requester}"
+  none_can_open: "Intet program kan åbne dette"
+  no_match: "Ingen programmer matcher"
+  search: "Søg efter programmer"
+  remember: "Brug altid til denne filtype"
+  open: "Åbn"

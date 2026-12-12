@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Nuotolinis valdymas"
+  title: "Leisti nuotolinį valdymą?"
+  subtitle_app_screen: "„%{app}“ nori valdyti šį kompiuterį ir bendrinti jūsų ekraną ar langą"
+  subtitle_app: "„%{app}“ nori valdyti šį kompiuterį"
+  subtitle_screen: "Programa nori valdyti šį kompiuterį ir bendrinti jūsų ekraną ar langą"
+  subtitle: "Programa nori valdyti šį kompiuterį"
+  keyboard: "Klaviatūra"
+  keyboard_detail: "Spausti klavišus ir rašyti tekstą"
+  pointer: "Pelė ir jutiklinis kilimėlis"
+  pointer_detail: "Judinti žymeklį, spustelėti ir slinkti"
+  clipboard: "Iškarpinė"
+  clipboard_detail: "Leisti programai skaityti tai, ką nukopijuojate, ir siūlyti turinį įklijavimui"
+  remember: "Prisiminti šį pasirinkimą"
+  allow: "Leisti"

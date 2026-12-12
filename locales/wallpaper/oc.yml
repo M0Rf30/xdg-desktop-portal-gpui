@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Definir lo rèireplan"
+  title: "Definir coma rèireplan"
+  subtitle: "Una aplicacion vòl cambiar vòstre rèireplan."
+  desktop: "Burèu"
+  lock_screen: "Ecran de verrolhatge"
+  both: "Los dos"
+  set: "Definir"

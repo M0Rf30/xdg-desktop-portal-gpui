@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Kullanıcı Bilgilerini Paylaş"
+  title: "Bilgileriniz paylaşılsın mı?"
+  title_app: "Bilgileriniz %{app} ile paylaşılsın mı?"
+  name: "Ad"
+  name_placeholder: "Adınız"
+  username: "Kullanıcı adı"
+  share_picture: "Resmimi paylaş"
+  dont_share: "Paylaşma"
+  share: "Paylaş"

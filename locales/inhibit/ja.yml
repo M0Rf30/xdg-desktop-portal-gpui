@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "アプリケーション"
+  default_reason: "アプリがアクティブな状態の維持を求めました"
+  shutdown_reason: "セッションが終了する前に、アプリが作業内容を保存できるようにします"

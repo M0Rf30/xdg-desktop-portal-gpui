@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Aplicație"
+  default_reason: "O aplicație a cerut să rămână activă"
+  shutdown_reason: "Permite aplicațiilor să își salveze lucrul înainte de încheierea sesiunii"

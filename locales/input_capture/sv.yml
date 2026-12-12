@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Fånga inmatning"
+  title: "Tillåt inmatningfångst?"
+  subtitle_app: "%{app} vill fånga inmatning från dina enheter när pekaren når kanten av en skärm"
+  subtitle: "Ett program vill fånga inmatning från dina enheter när pekaren når kanten av en skärm"
+  keyboard: "Tangentbord"
+  keyboard_detail: "Ta emot tangenter du trycker på medan pekaren är fångad"
+  pointer: "Mus och styrplatta"
+  pointer_detail: "Ta emot pekarrörelser, klick och rullning medan pekaren är fångad"
+  warning: "Medan pekaren är fångad tar den här datorn inte längre emot dina inmatning förrän programmet ger tillbaka dem."
+  deny: "Neka"
+  allow: "Tillåt"

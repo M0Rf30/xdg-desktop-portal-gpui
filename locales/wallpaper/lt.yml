@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Nustatyti darbalaukio foną"
+  title: "Nustatyti kaip darbalaukio foną"
+  subtitle: "Programa nori pakeisti jūsų darbalaukio foną."
+  desktop: "Darbalaukis"
+  lock_screen: "Užrakinimo ekranas"
+  both: "Abu"
+  set: "Nustatyti"

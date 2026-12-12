@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Partekatu erabiltzailearen informazioa"
+  title: "Zure datuak partekatu nahi dituzu?"
+  title_app: "Zure datuak %{app} aplikazioarekin partekatu nahi dituzu?"
+  name: "Izena"
+  name_placeholder: "Zure izena"
+  username: "Erabiltzaile-izena"
+  share_picture: "Partekatu nire irudia"
+  dont_share: "Ez partekatu"
+  share: "Partekatu"

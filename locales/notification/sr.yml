@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Програм"
+  reply: "Одговори"
+  accept: "Прихвати"
+  decline: "Одбиј"
+  hang_up: "Прекини позив"
+  speaker_on: "Звучник укључен"
+  speaker_off: "Звучник искључен"

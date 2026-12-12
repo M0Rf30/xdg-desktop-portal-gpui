@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "다음으로 열기"
+  title: "애플리케이션 선택"
+  title_file: "“%{name}” 열기에 사용할 애플리케이션"
+  subtitle_both: "%{description} · 요청: %{requester}"
+  subtitle_requester: "요청: %{requester}"
+  none_can_open: "이 항목을 열 수 있는 애플리케이션이 없습니다"
+  no_match: "일치하는 애플리케이션이 없습니다"
+  search: "애플리케이션 검색"
+  remember: "이 파일 형식에 항상 사용"
+  open: "열기"

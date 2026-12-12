@@ -4,25 +4,47 @@
 //! [`show`] opens a window whose root view gets a [`Reply`]. The view calls
 //! [`Reply::send`] once with the answer, which also closes the window. Closing the window
 //! any other way (Escape, the compositor's close) drops the view and with it the `Reply`,
-//! which [`show`] reports as `None`, a cancel. When the request itself is dropped (the
-//! frontend called `Close`), the window is closed.
+//! which [`show`] reports as `Ok(None)`, a cancel. A window that cannot be opened is an
+//! [`Unavailable`] error, which [`answered`] turns into the request's failure. When the
+//! request itself is dropped (the frontend called `Close`), the window is closed.
 //!
-//! The layout is a skwir modal panel's (`crates/ui/src/modal.rs`, `form.rs`; Apache-2.0): the
-//! panel ground, 12 px of padding at the desktop's text size, a title in the title size, the
-//! sections 12 px apart, and a footer of outlined buttons, the answer last.
+//! [`Options::parent`] takes the portal's `parent_window` and, when it names a Wayland
+//! toplevel, parents the dialog to it. A dialog that [`Options::activation`] marks can ask
+//! for an XDG activation token with [`activation_token`] (see [`wayland`] for both).
+//!
+//! The layout is a Zed modal's: the elevated ground inside a hairline border (the window has
+//! no shadow or rounded corners to give, the compositor draws its own), 12 px of padding at
+//! the desktop's text size, a 16 px title, the sections 12 px apart, and a footer under a
+//! divider that runs edge to edge, the buttons outlined or tinted, the answer last.
 
-use std::sync::{Arc, Mutex};
+mod wayland;
+
+pub use wayland::activation_token;
+
+use std::{
+    fmt,
+    sync::{Arc, Mutex},
+};
 
 use futures::channel::oneshot;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AppContext, Bounds, Context, Div, FocusHandle,
+    AnyElement, AnyWindowHandle, App, AppContext, Bounds, Context, DisplayId, Div, FocusHandle,
     InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString, Styled,
     TitlebarOptions, Window, WindowBounds, WindowKind, WindowOptions, actions, div,
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
-    px, size,
+    prelude::FluentBuilder,
+    px, rems, size,
 };
 
-use crate::{APP_ID, bridge::Ui, theme::Theme};
+use uuid::Uuid;
+
+use crate::{
+    APP_ID,
+    bridge::Ui,
+    request::{self, Response},
+    theme::Theme,
+    widgets::Mirrored,
+};
 
 actions!(portal_dialog, [Cancel, Confirm]);
 
@@ -71,6 +93,13 @@ pub struct Options {
     pub resizable: bool,
     /// Cover the whole output instead of opening a titled window.
     pub overlay: bool,
+    /// The connector of the output an overlay covers; `None` leaves the choice to the
+    /// compositor (its focused output).
+    pub overlay_output: Option<String>,
+    /// The xdg-foreign handle of the window the dialog belongs to.
+    parent: Option<String>,
+    /// Whether the dialog will ask for an activation token.
+    activation: bool,
 }
 
 impl Options {
@@ -81,7 +110,29 @@ impl Options {
             height,
             resizable: false,
             overlay: false,
+            overlay_output: None,
+            parent: None,
+            activation: false,
         }
+    }
+
+    /// Makes the dialog able to [`activation_token`]: its connection has to be ready before the
+    /// window gets the focus.
+    pub fn activation(mut self) -> Self {
+        self.activation = true;
+        self
+    }
+
+    /// Makes the dialog a child of the app's window named by the portal's `parent_window`
+    /// argument. Only `wayland:HANDLE` identifiers are used: an empty one, an X11 window
+    /// (`x11:XID`, which no Wayland compositor can relate a surface to) and anything else
+    /// leave the dialog unparented, as does a compositor without `xdg-foreign` or an overlay.
+    pub fn parent(mut self, parent_window: &str) -> Self {
+        self.parent = wayland::handle_of(parent_window).map(str::to_owned);
+        if self.parent.is_none() && !parent_window.is_empty() {
+            log::debug!("window identifier {parent_window:?} cannot parent a dialog");
+        }
+        self
     }
 
     pub fn resizable(mut self) -> Self {
@@ -94,6 +145,14 @@ impl Options {
     /// are ignored: the compositor sizes it.
     pub fn overlay(mut self) -> Self {
         self.overlay = true;
+        self
+    }
+
+    /// Like [`Options::overlay`], on the output with this connector name (`DP-1`). Where no
+    /// output of that name is known the compositor chooses, as for [`Options::overlay`].
+    pub fn overlay_on(mut self, connector: impl Into<String>) -> Self {
+        self.overlay = true;
+        self.overlay_output = Some(connector.into());
         self
     }
 }
@@ -130,17 +189,51 @@ impl Drop for CloseOnDrop {
     }
 }
 
-/// Opens a dialog built by `build` and waits for its answer; `None` when it was cancelled
-/// or could not be opened.
+/// The window of a dialog could not be opened; the reason is the display's.
+#[derive(Debug)]
+pub struct Unavailable(String);
+
+impl fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "cannot open a dialog window: {}", self.0)
+    }
+}
+
+impl std::error::Error for Unavailable {}
+
+impl From<Unavailable> for std::io::Error {
+    fn from(e: Unavailable) -> Self {
+        Self::other(e)
+    }
+}
+
+/// What a request method does with the outcome of [`show`]: the answer to go on with, or the
+/// response to return instead. A cancel is [`request::cancelled`]; a window that could not be
+/// opened is logged and answered with [`request::failed`], so the app is told rather than
+/// left believing the user declined.
+pub fn answered<T>(outcome: Result<Option<T>, Unavailable>) -> Result<T, Response> {
+    match outcome {
+        Ok(Some(answer)) => Ok(answer),
+        Ok(None) => Err(request::cancelled()),
+        Err(e) => {
+            log::warn!("{e}");
+            Err(request::failed())
+        }
+    }
+}
+
+/// Opens a dialog built by `build` and waits for its answer: `Ok(Some(answer))` when the user
+/// answered, `Ok(None)` when they cancelled or the request was closed, and an error when the
+/// window could not be opened, which is no answer at all.
 ///
-/// `parent_window` (`wayland:HANDLE` or `x11:XID`) is not used: GPUI cannot parent a window
-/// to a foreign surface, so the dialog is a toplevel of its own with the `app_id`
-/// [`APP_ID`], which compositors can float with a window rule.
+/// The window is a toplevel with the `app_id` [`APP_ID`], which compositors can float with a
+/// window rule, or a child of the app's window when `options` carry a parent
+/// ([`Options::parent`]).
 pub async fn show<V, T>(
     ui: &Ui,
     options: Options,
     build: impl FnOnce(Reply<T>, &mut Window, &mut Context<V>) -> V + Send + 'static,
-) -> Option<T>
+) -> Result<Option<T>, Unavailable>
 where
     V: Render + 'static,
     T: Send + 'static,
@@ -158,8 +251,11 @@ where
         let rem = Theme::get(cx).rem();
         let scale = rem / 16.0;
         let (width, height) = (options.width * scale, options.height * scale);
+        // Only a titled window is an xdg toplevel a parent can be set on.
+        let parent = options.parent.filter(|_| !options.overlay);
+        let activation = options.activation;
         let window_options = if options.overlay {
-            overlay_window()
+            overlay_window(options.overlay_output.as_deref(), cx)
         } else {
             let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
             WindowOptions {
@@ -184,7 +280,14 @@ where
         // The window appears asynchronously.
         let opening = cx.open_window(window_options, move |window, cx| {
             window.set_rem_size(px(rem));
-            cx.new(|cx| build(Reply(Some(tx)), window, cx))
+            // Before the first frame: a tiling compositor floats a transient when it maps it.
+            let guard = wayland::open(window, parent.as_deref(), activation);
+            let view = cx.new(|cx| build(Reply(Some(tx)), window, cx));
+            if let Some(guard) = guard {
+                // The window's root view is released when the window closes.
+                cx.observe_release(&view, move |_, _| drop(guard)).detach();
+            }
+            view
         });
         cx.spawn(async move |cx| {
             let opened = match opening.await {
@@ -193,32 +296,45 @@ where
                     let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
                     if state.cancelled {
                         let _ = handle.update(cx, |_, window, _| window.remove_window());
-                        return false;
+                        // The view is dropped with the window: a cancel.
+                        return Ok(());
                     }
                     state.window = Some(handle);
                     cx.activate(true);
-                    true
+                    Ok(())
                 }),
-                Err(e) => {
-                    log::error!("cannot open a dialog window: {e}");
-                    false
-                }
+                Err(e) => Err(format!("{e:#}")),
             };
             let _ = opened_tx.send(opened);
         })
         .detach();
     });
-    let opened = opened_rx.await.unwrap_or(false);
-    if !opened {
-        return None;
-    }
-    rx.await.ok()
+    opened_rx
+        .await
+        .unwrap_or_else(|_| Err("the interface is gone".to_owned()))
+        .map_err(Unavailable)?;
+    // A view dropped without an answer is a cancel.
+    Ok(rx.await.ok())
+}
+
+/// The id of the display gpui knows by the connector `name`. gpui's Wayland platform
+/// identifies a display by a version 5 UUID of its output name in the DNS namespace
+/// (`WaylandDisplay::uuid` in `gpui_platform_linux-0.3.0/src/linux/wayland/display.rs`), so
+/// that is what is compared.
+fn display_named(name: &str, cx: &App) -> Option<DisplayId> {
+    let wanted = Uuid::new_v5(&Uuid::NAMESPACE_DNS, name.as_bytes());
+    cx.displays()
+        .into_iter()
+        .find(|display| display.uuid().is_ok_and(|uuid| uuid == wanted))
+        .map(|display| display.id())
 }
 
 /// A layer-shell surface anchored to all four edges with a zero size, which the protocol
-/// reads as "fill the output"; the exclusive zone of -1 puts it over panels too.
-fn overlay_window() -> WindowOptions {
+/// reads as "fill the output"; the exclusive zone of -1 puts it over panels too. It covers
+/// the output called `output` when there is one, else the compositor's pick.
+fn overlay_window(output: Option<&str>, cx: &App) -> WindowOptions {
     WindowOptions {
+        display_id: output.and_then(|name| display_named(name, cx)),
         titlebar: None,
         window_bounds: Some(WindowBounds::Windowed(Bounds::default())),
         kind: WindowKind::LayerShell(LayerShellOptions {
@@ -243,6 +359,8 @@ fn overlay_window() -> WindowOptions {
 /// to it. It pads and spaces what it holds (skwir's panel: `p_3`, `gap_3`), so the header,
 /// body and footer carry no padding of their own.
 pub fn root(focus: &FocusHandle, t: &Theme) -> Div {
+    // Text starts at the right in a right-to-left language.
+    let rtl = crate::i18n::rtl();
     div()
         .key_context(KEY_CONTEXT)
         .track_focus(focus)
@@ -252,8 +370,11 @@ pub fn root(focus: &FocusHandle, t: &Theme) -> Div {
         .gap_3()
         .p_3()
         .bg(t.bg)
+        .border_1()
+        .border_color(t.border_variant)
         .text_color(t.fg)
         .text_sm()
+        .when(rtl, |d| d.text_right())
         .font_family(t.font_family())
 }
 
@@ -269,10 +390,11 @@ pub fn header(
         .flex_col()
         .gap_1()
         .min_w_0()
-        .child(div().text_lg().text_color(t.fg).child(title.into()))
+        .child(div().text_base().text_color(t.fg).child(title.into()))
         .children(subtitle.map(|s| div().text_sm().text_color(t.muted).child(s)));
     div()
         .flex()
+        .mirrored()
         .flex_none()
         .items_center()
         .gap_3()
@@ -285,13 +407,70 @@ pub fn body() -> Div {
     div().flex().flex_col().flex_1().min_h_0().gap_3()
 }
 
-/// The bottom row of buttons, aligned to the right.
-pub fn footer(_t: &Theme) -> Div {
+/// The bottom row of buttons, aligned to the right (the left, the answer first, in a
+/// right-to-left language), under a divider that runs to the
+/// dialog's edges (Zed's modal footer: 8 px of padding, a variant border above).
+pub fn footer(t: &Theme) -> Div {
     div()
         .flex()
+        .mirrored()
         .flex_none()
         .flex_wrap()
-        .justify_end()
+        .justify_trailing()
         .items_center()
         .gap_2()
+        .mx(rems(-0.75))
+        .mb(rems(-0.75))
+        .px(rems(0.75))
+        .py_2()
+        .border_t_1()
+        .border_color(t.border_variant)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_goes_on() {
+        assert!(matches!(answered(Ok(Some(7))), Ok(7)));
+    }
+
+    #[test]
+    fn a_cancel_is_response_one() {
+        let Err((code, results)) = answered::<u8>(Ok(None)) else {
+            panic!("a cancel carries no answer");
+        };
+        assert_eq!(code, request::CANCELLED);
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn a_window_that_cannot_open_is_response_two() {
+        let unavailable = Unavailable("no display".to_owned());
+        assert_eq!(
+            unavailable.to_string(),
+            "cannot open a dialog window: no display"
+        );
+        let Err((code, results)) = answered::<u8>(Err(unavailable)) else {
+            panic!("a failure carries no answer");
+        };
+        assert_eq!(code, request::OTHER);
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn a_failure_reaches_io_callers_with_its_reason() {
+        let e = std::io::Error::from(Unavailable("no display".to_owned()));
+        assert!(e.to_string().contains("no display"));
+    }
+
+    #[test]
+    fn only_wayland_identifiers_parent_a_dialog() {
+        let options = Options::new("t", 1.0, 1.0);
+        assert_eq!(options.parent("wayland:abc").parent.as_deref(), Some("abc"));
+        for other in ["", "x11:4a00007", "wayland:"] {
+            assert_eq!(Options::new("t", 1.0, 1.0).parent(other).parent, None);
+        }
+    }
 }

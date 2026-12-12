@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Bendrinti naudotojo informaciją"
+  title: "Bendrinti jūsų duomenis?"
+  title_app: "Bendrinti jūsų duomenis su „%{app}“?"
+  name: "Vardas"
+  name_placeholder: "Jūsų vardas"
+  username: "Naudotojo vardas"
+  share_picture: "Bendrinti mano paveikslą"
+  dont_share: "Nebendrinti"
+  share: "Bendrinti"

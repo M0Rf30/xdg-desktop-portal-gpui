@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "उपयोक्ता जानकारी साझा करें"
+  title: "अपना विवरण साझा करें?"
+  title_app: "%{app} के साथ अपना विवरण साझा करें?"
+  name: "नाम"
+  name_placeholder: "आपका नाम"
+  username: "उपयोक्ता नाम"
+  share_picture: "मेरी तस्वीर साझा करें"
+  dont_share: "साझा न करें"
+  share: "साझा करें"

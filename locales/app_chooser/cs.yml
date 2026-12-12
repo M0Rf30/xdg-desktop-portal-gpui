@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Otevřít v aplikaci"
+  title: "Vyberte aplikaci"
+  title_file: "Otevřít „%{name}“ v aplikaci"
+  subtitle_both: "%{description} · požaduje: %{requester}"
+  subtitle_requester: "Požaduje: %{requester}"
+  none_can_open: "Žádná aplikace to nedokáže otevřít"
+  no_match: "Žádná aplikace neodpovídá"
+  search: "Hledat aplikace"
+  remember: "Vždy používat pro tento typ souborů"
+  open: "Otevřít"

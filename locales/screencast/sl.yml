@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Deljenje zaslona"
+  title: "Izberite, kaj deliti"
+  subtitle_app_both: "Program %{app} želi deliti vaš zaslon ali okno"
+  subtitle_app_window: "Program %{app} želi deliti okno"
+  subtitle_app_screen: "Program %{app} želi deliti vaš zaslon"
+  subtitle_both: "Program želi deliti vaš zaslon ali okno"
+  subtitle_window: "Program želi deliti okno"
+  subtitle_screen: "Program želi deliti vaš zaslon"
+  screens: "Zasloni"
+  windows: "Okna"
+  no_screen: "Ni zaslona za deljenje"
+  no_window: "Ni okna za deljenje"
+  virtual_title: "Nov navidezni zaslon"
+  virtual_detail: "Dodaten zaslon, ki ga vidi samo program"
+  remember: "Zapomni si to izbiro"
+  share: "Deli"
