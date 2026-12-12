@@ -18,6 +18,7 @@ mod print;
 mod remote_desktop;
 mod screencast;
 mod screenshot;
+mod secret;
 mod settings;
 mod usb;
 mod wallpaper;
@@ -56,6 +57,7 @@ pub async fn serve(ui: Ui, replace: bool) -> zbus::Result<Connection> {
         )
         .serve_at(OBJECT_PATH, screencast)
         .serve_at(OBJECT_PATH, screenshot::Portal::new(ui.clone()))
+        .serve_at(OBJECT_PATH, secret::Portal::default())
         .serve_at(OBJECT_PATH, settings::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, usb::Portal::new(ui.clone()))
         .serve_at(OBJECT_PATH, wallpaper::Portal::new(ui))
