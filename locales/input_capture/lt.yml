@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Įvesties sekimas"
+  title: "Leisti sekti įvestį?"
+  subtitle_app: "„%{app}“ nori sekti jūsų įrenginių įvestį, kai žymeklis pasiekia ekrano kraštą"
+  subtitle: "Programa nori sekti jūsų įrenginių įvestį, kai žymeklis pasiekia ekrano kraštą"
+  keyboard: "Klaviatūra"
+  keyboard_detail: "Gauti jūsų spaudžiamus klavišus, kol programa seka įvestį"
+  pointer: "Pelė ir jutiklinis kilimėlis"
+  pointer_detail: "Gauti žymeklio judesius, spustelėjimus ir slinkimą, kol programa seka įvestį"
+  warning: "Kol programa seka įvestį, šis kompiuteris nebegauna jūsų įvesties, kol programa jos negrąžins."
+  deny: "Neleisti"
+  allow: "Leisti"

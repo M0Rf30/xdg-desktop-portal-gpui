@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Sarreraren kaptura"
+  title: "Sarreraren kaptura baimendu nahi duzu?"
+  subtitle_app: "%{app} aplikazioak zure gailuen sarrera kapturatu nahi du erakuslea pantaila baten ertzera iristen denean"
+  subtitle: "Aplikazio batek zure gailuen sarrera kapturatu nahi du erakuslea pantaila baten ertzera iristen denean"
+  keyboard: "Teklatua"
+  keyboard_detail: "Jaso erakuslea kapturatuta dagoen bitartean sakatzen dituzun teklak"
+  pointer: "Sagua eta ukimen-panela"
+  pointer_detail: "Jaso erakuslearen mugimendua, klikak eta korritzea erakuslea kapturatuta dagoen bitartean"
+  warning: "Erakuslea kapturatuta dagoen bitartean, ordenagailu honek ez du zure sarrera jasoko aplikazioak itzuli arte."
+  deny: "Ukatu"
+  allow: "Baimendu"

@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Captura d’entrada"
+  title: "Autorizar la captura d’entrada ?"
+  subtitle_app: "%{app} vòl capturar l’entrada de vòstres periferics quand lo pointador arriba al bòrd d’un ecran"
+  subtitle: "Una aplicacion vòl capturar l’entrada de vòstres periferics quand lo pointador arriba al bòrd d’un ecran"
+  keyboard: "Clavièr"
+  keyboard_detail: "Recebre las tòcas que quichatz tant que lo pointador es capturat"
+  pointer: "Mirga e pavat tactil"
+  pointer_detail: "Recebre lo movement del pointador, los clics e lo desfilament tant que lo pointador es capturat"
+  warning: "Tant que lo pointador es capturat, aqueste ordenador recep pas mai vòstra entrada fins a çò que l’aplicacion la tòrne."
+  deny: "Refusar"
+  allow: "Autorizar"

@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Hvatanje unosa"
+  title: "Dozvoliti hvatanje unosa?"
+  subtitle_app: "Program %{app} želi da hvata unos sa vaših uređaja kada pokazivač dostigne rub ekrana"
+  subtitle: "Program želi da hvata unos sa vaših uređaja kada pokazivač dostigne rub ekrana"
+  keyboard: "Tastatura"
+  keyboard_detail: "Primanje pritisnutih tastera dok je pokazivač uhvaćen"
+  pointer: "Miš i dodirna tabla"
+  pointer_detail: "Primanje pomeranja pokazivača, klikova i klizanja dok je pokazivač uhvaćen"
+  warning: "Dok je pokazivač uhvaćen, ovaj računar ne prima vaš unos sve dok ga program ne vrati."
+  deny: "Odbij"
+  allow: "Dozvoli"

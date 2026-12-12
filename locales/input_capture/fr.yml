@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Capture des entrées"
+  title: "Autoriser la capture des entrées ?"
+  subtitle_app: "%{app} souhaite capturer les entrées de vos périphériques lorsque le pointeur atteint le bord d’un écran"
+  subtitle: "Une application souhaite capturer les entrées de vos périphériques lorsque le pointeur atteint le bord d’un écran"
+  keyboard: "Clavier"
+  keyboard_detail: "Recevoir les touches que vous pressez tant que le pointeur est capturé"
+  pointer: "Souris et pavé tactile"
+  pointer_detail: "Recevoir les mouvements du pointeur, les clics et le défilement tant que le pointeur est capturé"
+  warning: "Tant que le pointeur est capturé, cet ordinateur ne reçoit plus vos entrées jusqu’à ce que l’application les rende."
+  deny: "Interdire"
+  allow: "Autoriser"

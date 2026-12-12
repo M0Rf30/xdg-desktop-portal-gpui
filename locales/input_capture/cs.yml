@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Zachytávání vstupu"
+  title: "Povolit zachytávání vstupu?"
+  subtitle_app: "Aplikace %{app} chce zachytávat vstup z vašich zařízení, když ukazatel dosáhne okraje obrazovky"
+  subtitle: "Aplikace chce zachytávat vstup z vašich zařízení, když ukazatel dosáhne okraje obrazovky"
+  keyboard: "Klávesnice"
+  keyboard_detail: "Přijímat stisknuté klávesy, dokud je ukazatel zachycen"
+  pointer: "Myš a touchpad"
+  pointer_detail: "Přijímat pohyb ukazatele, kliknutí a posouvání, dokud je ukazatel zachycen"
+  warning: "Dokud je ukazatel zachycen, tento počítač nepřijímá váš vstup, dokud ho aplikace nevrátí."
+  deny: "Zakázat"
+  allow: "Povolit"

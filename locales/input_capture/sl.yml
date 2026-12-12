@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Zajem vnosa"
+  title: "Dovoliti zajem vnosa?"
+  subtitle_app: "Program %{app} želi zajemati vnos iz vaših naprav, ko kazalec doseže rob zaslona"
+  subtitle: "Program želi zajemati vnos iz vaših naprav, ko kazalec doseže rob zaslona"
+  keyboard: "Tipkovnica"
+  keyboard_detail: "Prejemanje pritisnjenih tipk, medtem ko je kazalec zajet"
+  pointer: "Miška in sledilna ploščica"
+  pointer_detail: "Prejemanje premikanja kazalca, klikov in drsenja, medtem ko je kazalec zajet"
+  warning: "Dokler je kazalec zajet, ta računalnik ne prejema vašega vnosa, dokler ga program ne vrne."
+  deny: "Zavrni"
+  allow: "Dovoli"

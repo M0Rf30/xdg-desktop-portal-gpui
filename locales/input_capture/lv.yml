@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Ievades tveršana"
+  title: "Atļaut ievades tveršanu?"
+  subtitle_app: "%{app} vēlas tvert ievadi no jūsu ierīcēm, kad rādītājs sasniedz ekrāna malu"
+  subtitle: "Lietotne vēlas tvert ievadi no jūsu ierīcēm, kad rādītājs sasniedz ekrāna malu"
+  keyboard: "Tastatūra"
+  keyboard_detail: "Saņemt jūsu nospiestos taustiņus, kamēr rādītājs ir notverts"
+  pointer: "Pele un skārienpaliktnis"
+  pointer_detail: "Saņemt rādītāja kustības, klikšķus un ritināšanu, kamēr rādītājs ir notverts"
+  warning: "Kamēr rādītājs ir notverts, šis dators vairs nesaņem jūsu ievadi, līdz lietotne to atdod atpakaļ."
+  deny: "Liegt"
+  allow: "Atļaut"

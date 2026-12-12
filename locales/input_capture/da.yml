@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Optag input"
+  title: "Tillad optagelse af input?"
+  subtitle_app: "%{app} vil optage input fra dine enheder, når markøren når kanten af en skærm"
+  subtitle: "Et program vil optage input fra dine enheder, når markøren når kanten af en skærm"
+  keyboard: "Tastatur"
+  keyboard_detail: "Modtage de taster, du trykker på, mens markøren er optaget"
+  pointer: "Mus og pegefelt"
+  pointer_detail: "Modtage markørbevægelser, klik og rulning, mens markøren er optaget"
+  warning: "Mens markøren er optaget, modtager denne computer ikke længere dit input, før programmet giver det tilbage."
+  deny: "Nægt"
+  allow: "Tillad"

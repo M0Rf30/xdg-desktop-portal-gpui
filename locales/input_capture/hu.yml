@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Bemenet rögzítése"
+  title: "Engedélyezi a bemenet rögzítését?"
+  subtitle_app: "%{app} rögzíteni szeretné az eszközei bemenetét, amikor a mutató eléri a képernyő szélét"
+  subtitle: "Egy alkalmazás rögzíteni szeretné az eszközei bemenetét, amikor a mutató eléri a képernyő szélét"
+  keyboard: "Billentyűzet"
+  keyboard_detail: "A lenyomott billentyűk fogadása, amíg a mutató rögzítve van"
+  pointer: "Egér és érintőpad"
+  pointer_detail: "A mutató mozgásának, a kattintásoknak és a görgetésnek a fogadása, amíg a mutató rögzítve van"
+  warning: "Amíg a mutató rögzítve van, ez a számítógép nem kapja meg a bemenetet, amíg az alkalmazás vissza nem adja."
+  deny: "Megtagadás"
+  allow: "Engedélyezés"

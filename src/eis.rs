@@ -1,7 +1,8 @@
 //! An EIS server (libei's server side) for one remote-desktop session: the file descriptor
 //! `RemoteDesktop.ConnectToEIS` hands to the app is one end of a socket pair, and a thread
 //! here serves the other end, translating what the client sends into calls on a [`Sink`]
-//! (in production the session's [`Injector`]).
+//! (in production the session's [`Injector`]). Receiver contexts, which is what `InputCapture`
+//! clients are, are served by `input_capture::eis`.
 //!
 //! # What the client sees
 //!

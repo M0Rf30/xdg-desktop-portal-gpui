@@ -15,6 +15,7 @@ mod eis;
 mod i18n;
 mod idle_inhibit;
 mod input;
+mod input_capture;
 mod outputs;
 mod pipewire_stream;
 

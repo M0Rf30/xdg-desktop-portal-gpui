@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Captura de entrada"
+  title: "¿Permitir la captura de entrada?"
+  subtitle_app: "%{app} quiere capturar la entrada de tus dispositivos cuando el puntero llegue al borde de una pantalla"
+  subtitle: "Una aplicación quiere capturar la entrada de tus dispositivos cuando el puntero llegue al borde de una pantalla"
+  keyboard: "Teclado"
+  keyboard_detail: "Recibir las teclas que pulses mientras el puntero esté capturado"
+  pointer: "Ratón y panel táctil"
+  pointer_detail: "Recibir el movimiento del puntero, los clics y el desplazamiento mientras el puntero esté capturado"
+  warning: "Mientras el puntero esté capturado, este equipo deja de recibir tu entrada hasta que la aplicación la devuelva."
+  deny: "Denegar"
+  allow: "Permitir"

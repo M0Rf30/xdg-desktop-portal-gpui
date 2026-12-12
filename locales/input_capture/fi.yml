@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Syötteen sieppaus"
+  title: "Sallitaanko syötteen sieppaus?"
+  subtitle_app: "%{app} haluaa kaapata syötteen laitteistasi, kun osoitin saavuttaa näytön reunan"
+  subtitle: "Sovellus haluaa kaapata syötteen laitteistasi, kun osoitin saavuttaa näytön reunan"
+  keyboard: "Näppäimistö"
+  keyboard_detail: "Vastaanottaa painamasi näppäimet, kun osoitin on kaapattu"
+  pointer: "Hiiri ja kosketuslevy"
+  pointer_detail: "Vastaanottaa osoittimen liikkeet, napsautukset ja vierityksen, kun osoitin on kaapattu"
+  warning: "Kun osoitin on kaapattu, tämä tietokone ei enää saa syötettäsi, ennen kuin sovellus palauttaa sen."
+  deny: "Estä"
+  allow: "Salli"

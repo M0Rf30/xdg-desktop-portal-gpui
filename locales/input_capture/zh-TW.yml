@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "輸入擷取"
+  title: "要允許輸入擷取嗎？"
+  subtitle_app: "%{app} 想要在游標到達螢幕邊緣時擷取來自您裝置的輸入"
+  subtitle: "有應用程式想要在游標到達螢幕邊緣時擷取來自您裝置的輸入"
+  keyboard: "鍵盤"
+  keyboard_detail: "接收游標被擷取期間您按下的按鍵"
+  pointer: "滑鼠與觸控板"
+  pointer_detail: "接收游標被擷取期間的游標移動、點擊與捲動"
+  warning: "游標被擷取期間，這台電腦將不再接收您的輸入，直到應用程式將其歸還。"
+  deny: "拒絕"
+  allow: "允許"

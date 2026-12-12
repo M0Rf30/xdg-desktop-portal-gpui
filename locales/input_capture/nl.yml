@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "Invoer vastleggen"
+  title: "Invoer vastleggen toestaan?"
+  subtitle_app: "%{app} wil invoer van je apparaten vastleggen wanneer de aanwijzer de rand van een scherm bereikt"
+  subtitle: "Een toepassing wil invoer van je apparaten vastleggen wanneer de aanwijzer de rand van een scherm bereikt"
+  keyboard: "Toetsenbord"
+  keyboard_detail: "De toetsen ontvangen die je indrukt terwijl de aanwijzer is vastgelegd"
+  pointer: "Muis en touchpad"
+  pointer_detail: "Aanwijzerbewegingen, klikken en scrollen ontvangen terwijl de aanwijzer is vastgelegd"
+  warning: "Zolang de aanwijzer is vastgelegd, ontvangt deze computer je invoer niet meer totdat de toepassing die teruggeeft."
+  deny: "Weigeren"
+  allow: "Toestaan"

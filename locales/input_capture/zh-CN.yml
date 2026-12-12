@@ -1,0 +1,13 @@
+_version: 1
+input_capture:
+  window_title: "输入捕获"
+  title: "允许输入捕获？"
+  subtitle_app: "%{app} 想要在指针到达屏幕边缘时捕获来自您设备的输入"
+  subtitle: "有应用想要在指针到达屏幕边缘时捕获来自您设备的输入"
+  keyboard: "键盘"
+  keyboard_detail: "接收指针被捕获期间您按下的按键"
+  pointer: "鼠标和触摸板"
+  pointer_detail: "接收指针被捕获期间的指针移动、点击和滚动"
+  warning: "指针被捕获期间，此计算机将不再接收您的输入，直到应用将其归还。"
+  deny: "拒绝"
+  allow: "允许"
