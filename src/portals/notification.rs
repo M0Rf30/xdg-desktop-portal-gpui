@@ -8,7 +8,13 @@
 //! `ActionInvoked` / `NotificationReplied` signals are translated back into the portal's
 //! `ActionInvoked(app_id, id, action, parameter)`. Icon and sound files an app hands over
 //! as file descriptors are copied to a private directory in `$XDG_RUNTIME_DIR` (the server
-//! only takes paths) and deleted when the notification goes away.
+//! only takes paths) and deleted when the notification goes away or its popup expires.
+//!
+//! `display-hint`s map as far as the freedesktop protocol goes: `transient` and `persistent`
+//! (`resident`, never `transient`) are hints of the specification, `tray` becomes a low
+//! urgency. `hide-on-lock-screen` and `hide-content-on-lock-screen` have no counterpart in
+//! the protocol and are dropped. Rich text from `markup-body` is reduced to the three tags
+//! the portal defines (`b`, `i`, `a href`) before it reaches the server.
 
 use std::{
     collections::HashMap,
@@ -23,6 +29,7 @@ use std::{
         Arc, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
+    time::{Duration, Instant},
 };
 
 use futures::{
@@ -50,6 +57,11 @@ const REPLY_PURPOSE: &str = "im.reply-with-text";
 
 /// `NotificationClosed` reason: the popup timed out.
 const CLOSED_EXPIRED: u32 = 1;
+
+/// How long a notification whose popup expired stays clickable in our table.
+const EXPIRED_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+/// How many expired notifications are remembered at most.
+const EXPIRED_MAX_COUNT: usize = 128;
 
 /// Largest icon or sound file accepted from a descriptor.
 const MAX_FILE: u64 = 64 * 1024 * 1024;
@@ -113,11 +125,39 @@ struct Entry {
     files: Vec<PathBuf>,
     /// Activation token the server announced for the latest click.
     token: Option<String>,
+    /// When the popup expired. The server keeps such a notification in its list, so its
+    /// actions still work, but its files are gone and it is forgotten after a while.
+    expired: Option<Instant>,
 }
 
 impl Entry {
     fn remove_files(&self) {
         remove_files(&self.files);
+    }
+}
+
+/// Forgets the expired notifications older than `max_age`, then the oldest expired ones
+/// beyond `cap`, so the table cannot grow without bound.
+fn prune_expired(
+    entries: &mut HashMap<(String, String), Entry>,
+    now: Instant,
+    max_age: Duration,
+    cap: usize,
+) {
+    entries.retain(|_, e| {
+        e.expired
+            .is_none_or(|at| now.saturating_duration_since(at) <= max_age)
+    });
+    let mut expired: Vec<(Instant, (String, String))> = entries
+        .iter()
+        .filter_map(|(k, e)| Some((e.expired?, k.clone())))
+        .collect();
+    if expired.len() > cap {
+        expired.sort_by_key(|(at, _)| *at);
+        let excess = expired.len() - cap;
+        for (_, key) in expired.into_iter().take(excess) {
+            entries.remove(&key);
+        }
     }
 }
 
@@ -330,21 +370,11 @@ fn plain_text(markup: &str) -> String {
                 }
             }
         } else {
-            let entity = rest.find(';').and_then(|end| {
-                let c = match &rest[1..end] {
-                    "amp" => '&',
-                    "lt" => '<',
-                    "gt" => '>',
-                    "quot" => '"',
-                    "apos" => '\'',
-                    _ => return None,
-                };
-                Some((c, end))
-            });
+            let entity = entity(rest);
             match entity {
-                Some((c, end)) => {
+                Some((c, len)) => {
                     out.push(c);
-                    rest = &rest[end + 1..];
+                    rest = &rest[len..];
                 }
                 None => {
                     out.push('&');
@@ -355,6 +385,166 @@ fn plain_text(markup: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// The character an entity at the start of `rest` (which begins with `&`) stands for, and the
+/// byte length of the entity including `;`. Only the five predefined XML entities and
+/// numeric references are known.
+fn entity(rest: &str) -> Option<(char, usize)> {
+    let end = rest.find(';')?;
+    let name = &rest[1..end];
+    let c = match name {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        _ => {
+            let number = name.strip_prefix('#')?;
+            let code = match number.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                None => number.parse().ok()?,
+            };
+            char::from_u32(code)?
+        }
+    };
+    Some((c, end + 1))
+}
+
+/// The value of the attribute `name` in the attribute text `attributes` of a tag, decoded.
+fn attribute(attributes: &str, name: &str) -> Option<String> {
+    let mut rest = attributes.trim_start();
+    while !rest.is_empty() {
+        let key_end = rest.find(|c: char| c == '=' || c.is_whitespace())?;
+        let key = &rest[..key_end];
+        rest = rest[key_end..].trim_start().strip_prefix('=')?.trim_start();
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let close = rest[1..].find(quote)?;
+        let value = &rest[1..1 + close];
+        if key.eq_ignore_ascii_case(name) {
+            return Some(plain_text(value));
+        }
+        rest = rest[close + 2..].trim_start();
+    }
+    None
+}
+
+/// Whether a link may be passed to the server: web and mail links only.
+fn safe_href(href: &str) -> bool {
+    let href = href.trim();
+    ["http://", "https://", "mailto:"].iter().any(|scheme| {
+        href.get(..scheme.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(scheme))
+    })
+}
+
+/// `markup` reduced to what the portal defines: `<b>`, `<i>` and `<a href>`. Any other tag
+/// is dropped but its text kept, links with a scheme other than http, https or mailto lose
+/// the link, text is escaped afresh, line breaks become spaces, and tags that are not
+/// properly nested are closed or dropped, so the result is always well-formed.
+fn sanitize_markup(markup: &str) -> String {
+    let mut out = String::with_capacity(markup.len());
+    let mut open: Vec<&'static str> = Vec::new();
+    let mut rest = markup;
+    while let Some(i) = rest.find(['<', '&']) {
+        push_text(&mut out, &rest[..i]);
+        rest = &rest[i..];
+        if rest.starts_with('&') {
+            match entity(rest) {
+                Some((c, len)) => {
+                    push_text(&mut out, c.encode_utf8(&mut [0; 4]));
+                    rest = &rest[len..];
+                }
+                None => {
+                    out.push_str("&amp;");
+                    rest = &rest[1..];
+                }
+            }
+            continue;
+        }
+        // A tag starts with its name (or `/`, `!`): `1 < 2 > 0` is text, not a tag.
+        let opens_tag = rest[1..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '/' || c == '!');
+        let Some(end) = tag_end(rest).filter(|_| opens_tag) else {
+            out.push_str("&lt;");
+            rest = &rest[1..];
+            continue;
+        };
+        let tag = &rest[1..end];
+        rest = &rest[end + 1..];
+        let (closing, body) = match tag.strip_prefix('/') {
+            Some(body) => (true, body),
+            None => (false, tag),
+        };
+        let name_end = body
+            .find(|c: char| c.is_whitespace() || c == '/')
+            .unwrap_or(body.len());
+        let name = body[..name_end].to_ascii_lowercase();
+        let name: &'static str = match name.as_str() {
+            "b" => "b",
+            "i" => "i",
+            "a" => "a",
+            _ => continue,
+        };
+        if closing {
+            if open.last() == Some(&name) {
+                open.pop();
+                out.push_str("</");
+                out.push_str(name);
+                out.push('>');
+            }
+        } else if body.ends_with('/') {
+            // `<b/>` opens nothing.
+        } else if name == "a" {
+            let href = attribute(&body[name_end..], "href").filter(|h| safe_href(h));
+            if let Some(href) = href {
+                out.push_str("<a href=\"");
+                out.push_str(&escape_markup(&href).replace('"', "&quot;"));
+                out.push_str("\">");
+                open.push(name);
+            }
+        } else {
+            out.push('<');
+            out.push_str(name);
+            out.push('>');
+            open.push(name);
+        }
+    }
+    push_text(&mut out, rest);
+    for name in open.into_iter().rev() {
+        out.push_str("</");
+        out.push_str(name);
+        out.push('>');
+    }
+    out
+}
+
+/// The end of the tag at the start of `text`, skipping `>` inside quoted attribute values.
+fn tag_end(text: &str) -> Option<usize> {
+    let mut quote = None;
+    for (i, c) in text.char_indices().skip(1) {
+        match (quote, c) {
+            (None, '>') => return Some(i),
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            (None, '<') => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Adds `text` escaped, with line breaks as spaces and other control characters dropped.
+fn push_text(out: &mut String, text: &str) {
+    for c in text.chars() {
+        match c {
+            '\n' | '\r' | '\t' => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push_str(&escape_markup(c.encode_utf8(&mut [0; 4]))),
+        }
+    }
 }
 
 fn escape_markup(text: &str) -> String {
@@ -415,6 +605,19 @@ fn urgency(priority: &str) -> u8 {
         "low" => 0,
         "urgent" => 2,
         _ => 1,
+    }
+}
+
+/// The `transient` and `resident` hints of a notification's `display-hint`s. `persistent`
+/// wins over `transient`: it asks for the notification to stay.
+fn display_hints(display: &[String], hints: &mut HashMap<&'static str, Variant<'static>>) {
+    let has = |hint: &str| display.iter().any(|d| d == hint);
+    if has("transient") {
+        hints.insert("transient", Variant::Bool(true));
+    }
+    if has("persistent") {
+        hints.insert("resident", Variant::Bool(true));
+        hints.insert("transient", Variant::Bool(false));
     }
 }
 
@@ -545,7 +748,7 @@ fn prepare(
     let plain = get("body").and_then(as_str);
     let markup = get("markup-body").and_then(as_str);
     let body = match (server.markup, markup, plain) {
-        (true, Some(m), _) => m.to_owned(),
+        (true, Some(m), _) => sanitize_markup(m),
         (true, None, Some(p)) => escape_markup(p),
         (false, _, Some(p)) => p.to_owned(),
         (false, Some(m), None) => plain_text(m),
@@ -576,12 +779,7 @@ fn prepare(
     if let Some(level) = level {
         hints.insert("urgency", Variant::U8(level));
     }
-    if has("transient") {
-        hints.insert("transient", Variant::Bool(true));
-    }
-    if has("persistent") {
-        hints.insert("resident", Variant::Bool(true));
-    }
+    display_hints(&display, &mut hints);
     if let Some(sound) = get("sound") {
         files.sound(sound, &mut hints);
     }
@@ -732,11 +930,24 @@ async fn handle(inner: &Inner, event: Event) {
             entries.clear();
         }
         // An expired popup stays in the server's notification list, where the user can still
-        // click it, so only a real close forgets the notification.
+        // click it, so its actions are kept for a while. Its files are not: the server has
+        // had its chance to read them.
         Event::Closed {
+            id,
             reason: CLOSED_EXPIRED,
-            ..
-        } => {}
+        } => {
+            if let Some((_, entry)) = found(&mut entries, id) {
+                entry.remove_files();
+                entry.files.clear();
+                entry.expired = Some(Instant::now());
+            }
+            prune_expired(
+                &mut entries,
+                Instant::now(),
+                EXPIRED_MAX_AGE,
+                EXPIRED_MAX_COUNT,
+            );
+        }
         Event::Closed { id, .. } => {
             if let Some((key, _)) = found(&mut entries, id)
                 && let Some(entry) = entries.remove(&key)
@@ -856,6 +1067,12 @@ impl Portal {
 
         let key = (app_id, id);
         let mut entries = inner.entries.lock().await;
+        prune_expired(
+            &mut entries,
+            Instant::now(),
+            EXPIRED_MAX_AGE,
+            EXPIRED_MAX_COUNT,
+        );
         let previous = entries.remove(&key);
         let replaces = match &previous {
             Some(p) if !show_as_new => p.server_id,
@@ -896,6 +1113,7 @@ impl Portal {
                 actions: map,
                 files,
                 token: None,
+                expired: None,
             },
         );
         Ok(())
@@ -966,6 +1184,112 @@ mod tests {
     fn plain_text_survives_a_markup_server() {
         let text = "1 < 2 && 3 > 2";
         assert_eq!(plain_text(&escape_markup(text)), text);
+    }
+
+    #[test]
+    fn markup_keeps_only_the_portal_tags() {
+        assert_eq!(
+            sanitize_markup("<b>a</b> <i>b</i> <a href=\"https://x.org/?a=1&amp;b=2\">c</a>"),
+            "<b>a</b> <i>b</i> <a href=\"https://x.org/?a=1&amp;b=2\">c</a>"
+        );
+        assert_eq!(
+            sanitize_markup("<script>x()</script><img src=x onerror=y>a<br/>b<span>c</span>"),
+            "x()abc"
+        );
+        assert_eq!(sanitize_markup("a\nb\r\nc"), "a b  c");
+    }
+
+    #[test]
+    fn markup_text_is_escaped_afresh() {
+        assert_eq!(sanitize_markup("1 < 2 && 3"), "1 &lt; 2 &amp;&amp; 3");
+        assert_eq!(
+            sanitize_markup("1 < 2 && 3 > 2"),
+            "1 &lt; 2 &amp;&amp; 3 &gt; 2"
+        );
+        assert_eq!(
+            sanitize_markup("&lt;b&gt;x&lt;/b&gt;"),
+            "&lt;b&gt;x&lt;/b&gt;"
+        );
+        assert_eq!(sanitize_markup("&#60;i&#x3e;"), "&lt;i&gt;");
+        assert_eq!(sanitize_markup("a<b"), "a&lt;b");
+    }
+
+    #[test]
+    fn markup_links_are_checked_and_quoted() {
+        assert_eq!(
+            sanitize_markup("<a href=\"javascript:alert(1)\">x</a>"),
+            "x"
+        );
+        assert_eq!(sanitize_markup("<a href=\"file:///etc/passwd\">x</a>"), "x");
+        assert_eq!(sanitize_markup("<a>x</a>"), "x");
+        assert_eq!(
+            sanitize_markup("<a href='https://x.org/\"onclick=\"y'>x</a>"),
+            "<a href=\"https://x.org/&quot;onclick=&quot;y\">x</a>"
+        );
+        assert_eq!(
+            sanitize_markup("<a title=\"a>b\" href=\"mailto:me@x.org\">m</a>"),
+            "<a href=\"mailto:me@x.org\">m</a>"
+        );
+    }
+
+    #[test]
+    fn markup_is_always_balanced() {
+        assert_eq!(sanitize_markup("<b>a<i>b"), "<b>a<i>b</i></b>");
+        assert_eq!(sanitize_markup("a</b>b</i>"), "ab");
+        assert_eq!(sanitize_markup("<b>a</i>b</b>"), "<b>ab</b>");
+        assert_eq!(sanitize_markup("<B>a</B>"), "<b>a</b>");
+    }
+
+    #[test]
+    fn persistent_is_resident_and_not_transient() {
+        let hints = |names: &[&str]| {
+            let display: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+            let mut hints = HashMap::new();
+            display_hints(&display, &mut hints);
+            let mut keys: Vec<_> = hints
+                .iter()
+                .map(|(k, v)| (*k, matches!(v, Variant::Bool(true))))
+                .collect();
+            keys.sort();
+            keys
+        };
+        assert_eq!(hints(&["transient"]), [("transient", true)]);
+        assert_eq!(
+            hints(&["persistent"]),
+            [("resident", true), ("transient", false)]
+        );
+        assert_eq!(
+            hints(&["persistent", "transient"]),
+            [("resident", true), ("transient", false)]
+        );
+        assert!(hints(&["hide-on-lock-screen"]).is_empty());
+    }
+
+    fn entry(expired: Option<Instant>) -> Entry {
+        Entry {
+            server_id: 0,
+            actions: HashMap::new(),
+            files: Vec::new(),
+            token: None,
+            expired,
+        }
+    }
+
+    #[test]
+    fn expired_notifications_are_bounded_by_age_and_count() {
+        let now = Instant::now();
+        let ago = |s| now.checked_sub(Duration::from_secs(s)).unwrap();
+        let key = |n: u32| (String::from("app"), n.to_string());
+        let mut entries = HashMap::new();
+        entries.insert(key(0), entry(None));
+        entries.insert(key(1), entry(Some(ago(1000))));
+        entries.insert(key(2), entry(Some(ago(30))));
+        entries.insert(key(3), entry(Some(ago(20))));
+        entries.insert(key(4), entry(Some(ago(10))));
+        prune_expired(&mut entries, now, Duration::from_secs(100), 2);
+        let mut kept: Vec<_> = entries.keys().map(|k| k.1.clone()).collect();
+        kept.sort();
+        assert_eq!(kept, ["0", "3", "4"]);
     }
 
     #[test]

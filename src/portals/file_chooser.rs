@@ -11,7 +11,7 @@ mod filter;
 mod listing;
 mod mime;
 mod options;
-mod paths;
+pub(crate) mod paths;
 mod places;
 mod view;
 
@@ -39,11 +39,13 @@ impl Portal {
     }
 
     /// Asks the user, and turns the answer into the request's response.
+    #[allow(clippy::too_many_arguments)]
     async fn ask(
         &self,
         connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
+        parent_window: String,
         mode: Mode,
         title: String,
         options: Dict,
@@ -61,13 +63,16 @@ impl Portal {
                 move || prepare(spec, &app_id)
             })
             .await;
-            let window = dialog::Options::new(spec.title.clone(), 900.0, 600.0).resizable();
+            let window = dialog::Options::new(spec.title.clone(), 900.0, 600.0)
+                .resizable()
+                .parent(&parent_window);
             let answer = dialog::show(&ui, window, move |reply, window, cx| {
                 Chooser::new(setup, reply, window, cx)
             })
             .await;
-            let Some(answer) = answer else {
-                return request::cancelled();
+            let answer = match dialog::answered(answer) {
+                Ok(answer) => answer,
+                Err(response) => return response,
             };
             let folder = answer.folder.clone();
             unblock(move || places::remember_folder(&app_id, &folder)).await;
@@ -137,13 +142,21 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         title: String,
         options: Dict,
     ) -> (u32, Results) {
         let mode = Mode::open(&options);
-        self.ask(connection, handle, app_id, mode, title, options)
-            .await
+        self.ask(
+            connection,
+            handle,
+            app_id,
+            parent_window,
+            mode,
+            title,
+            options,
+        )
+        .await
     }
 
     #[zbus(out_args("response", "results"))]
@@ -152,12 +165,20 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         title: String,
         options: Dict,
     ) -> (u32, Results) {
-        self.ask(connection, handle, app_id, Mode::Save, title, options)
-            .await
+        self.ask(
+            connection,
+            handle,
+            app_id,
+            parent_window,
+            Mode::Save,
+            title,
+            options,
+        )
+        .await
     }
 
     #[zbus(out_args("response", "results"))]
@@ -166,11 +187,19 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         title: String,
         options: Dict,
     ) -> (u32, Results) {
-        self.ask(connection, handle, app_id, Mode::SaveFiles, title, options)
-            .await
+        self.ask(
+            connection,
+            handle,
+            app_id,
+            parent_window,
+            Mode::SaveFiles,
+            title,
+            options,
+        )
+        .await
     }
 }

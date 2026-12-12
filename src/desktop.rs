@@ -90,8 +90,11 @@ pub fn icon_path(name: &str, size: u16) -> Option<PathBuf> {
     lookup.find()
 }
 
-/// Starts the app `id` with `uris`, in a transient systemd scope of its own so that it
-/// outlives this process, with `activation_token` for focus.
+/// Starts the app `id` with `uris`, with `activation_token` for focus. A D-Bus activatable
+/// app is asked over the bus (`org.freedesktop.Application`); one that cannot be, and every
+/// other app, runs its `Exec` line in a transient systemd scope of its own so that it
+/// outlives this process, inside the user's terminal when it has `Terminal=true`. Fails
+/// when nothing could start it.
 pub fn launch(id: &str, uris: &[&str], activation_token: Option<&str>) -> std::io::Result<()> {
     let entry = entry(id).ok_or_else(|| {
         std::io::Error::new(
@@ -99,14 +102,35 @@ pub fn launch(id: &str, uris: &[&str], activation_token: Option<&str>) -> std::i
             format!("no desktop file for {id}"),
         )
     })?;
-    let args = entry
+    let bare = id.strip_suffix(".desktop").unwrap_or(id);
+    if flag(&entry, "DBusActivatable") {
+        match activate(bare, uris, activation_token) {
+            Ok(()) => return Ok(()),
+            Err(e) => log::debug!("cannot activate {bare} over D-Bus, running it instead: {e}"),
+        }
+    }
+    let mut args = entry
         .parse_exec_with_uris(uris, &locales())
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
+    if args.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{bare} has no command to run"),
+        ));
+    }
+    if flag(&entry, "Terminal") {
+        args = terminal_argv(&args, std::env::var("TERMINAL").ok().as_deref(), which).ok_or_else(
+            || {
+                std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("{bare} needs a terminal and none could be found"),
+                )
+            },
+        )?;
+    }
     let scope = format!(
         "app-{}-{}.scope",
-        id.strip_suffix(".desktop")
-            .unwrap_or(id)
-            .replace(['-', '/'], "_"),
+        bare.replace(['-', '/'], "_"),
         std::process::id()
             ^ std::time::UNIX_EPOCH
                 .elapsed()
@@ -149,7 +173,100 @@ pub fn launch(id: &str, uris: &[&str], activation_token: Option<&str>) -> std::i
     Ok(())
 }
 
+/// Whether the boolean key `key` of the desktop entry is `true`.
+fn flag(entry: &DesktopEntry, key: &str) -> bool {
+    entry.desktop_entry(key) == Some("true")
+}
+
+/// The object path of the `org.freedesktop.Application` interface of the app with the D-Bus
+/// name `name`: dots become slashes and dashes underscores, as the Desktop Entry spec says.
+fn application_path(name: &str) -> String {
+    format!("/{}", name.replace('.', "/").replace('-', "_"))
+}
+
+/// Asks the app whose well-known name is its desktop ID to open `uris` (or just to show
+/// itself when there are none), passing the activation token as platform data.
+fn activate(name: &str, uris: &[&str], activation_token: Option<&str>) -> zbus::Result<()> {
+    use std::collections::HashMap;
+
+    use zbus::Variant;
+
+    let mut platform: HashMap<&str, Variant<'_>> = HashMap::new();
+    if let Some(token) = activation_token {
+        platform.insert("activation-token", Variant::from(token));
+        platform.insert("desktop-startup-id", Variant::from(token));
+    }
+    futures::executor::block_on(async {
+        let connection = zbus::Connection::session().await?;
+        let proxy = zbus::Proxy::new(
+            &connection,
+            name.to_owned(),
+            application_path(name),
+            "org.freedesktop.Application",
+        )
+        .await?;
+        if uris.is_empty() {
+            proxy.call::<_, _, ()>("Activate", &(platform,)).await
+        } else {
+            proxy.call::<_, _, ()>("Open", &(uris, platform)).await
+        }
+    })
+}
+
+/// How each terminal takes the command to run: what goes between its name and the command.
+const TERMINALS: &[(&str, &[&str])] = &[
+    ("kitty", &[]),
+    ("foot", &[]),
+    ("alacritty", &["-e"]),
+    ("wezterm", &["start", "--"]),
+    ("gnome-terminal", &["--"]),
+    ("konsole", &["-e"]),
+    ("xterm", &["-e"]),
+];
+
+/// `args` wrapped in a terminal: `xdg-terminal-exec`, else the user's `$TERMINAL` (`env`),
+/// else the first known terminal for which `available` holds. `None` when there is none.
+fn terminal_argv(
+    args: &[String],
+    env: Option<&str>,
+    available: impl Fn(&str) -> bool,
+) -> Option<Vec<String>> {
+    let wrap = |terminal: &[&str], flags: &[&str]| {
+        terminal
+            .iter()
+            .chain(flags)
+            .map(|s| s.to_string())
+            .chain(args.iter().cloned())
+            .collect::<Vec<_>>()
+    };
+    if available("xdg-terminal-exec") {
+        return Some(wrap(&["xdg-terminal-exec"], &[]));
+    }
+    if let Some(words) = env
+        .map(|e| e.split_whitespace().collect::<Vec<_>>())
+        .filter(|w| !w.is_empty() && available(w[0]))
+    {
+        let name = Path::new(words[0])
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(words[0]);
+        // An unknown terminal gets `-e`, which most take.
+        let flags = TERMINALS
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map_or(&["-e"][..], |(_, flags)| flags);
+        return Some(wrap(&words, flags));
+    }
+    TERMINALS
+        .iter()
+        .find(|(name, _)| available(name))
+        .map(|(name, flags)| wrap(&[name], flags))
+}
+
 fn which(program: &str) -> bool {
+    if program.contains('/') {
+        return Path::new(program).is_file();
+    }
     std::env::var_os("PATH")
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
@@ -236,6 +353,18 @@ fn default_in(text: &str, mime: &str) -> Option<String> {
 /// The human description of a MIME type (`PDF document`) from shared-mime-info, in the
 /// first of the user's languages it has.
 pub fn mime_description(mime: &str) -> Option<String> {
+    // The type comes from the app and becomes a path: only `media/subtype` names pass.
+    let (media, subtype) = mime.split_once('/')?;
+    let name_ok = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('.')
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+-._".contains(&b))
+    };
+    if !name_ok(media) || !name_ok(subtype) {
+        return None;
+    }
     let data_dirs =
         std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     let text = data_dirs
@@ -370,6 +499,67 @@ fn with_default(text: &str, mime: &str, desktop_file: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn argv(words: &[&str]) -> Vec<String> {
+        words.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn mime_types_that_are_not_names_read_no_file() {
+        for hostile in [
+            "../../etc/passwd",
+            "text/../../x",
+            "text/.hidden",
+            "/abs",
+            "text",
+            "",
+        ] {
+            assert_eq!(mime_description(hostile), None, "{hostile}");
+        }
+    }
+
+    #[test]
+    fn terminals_are_tried_in_order_with_their_own_flags() {
+        let app = argv(&["htop", "-d", "5"]);
+        let only = |names: &'static [&'static str]| move |p: &str| names.contains(&p);
+        assert_eq!(
+            terminal_argv(&app, Some("kitty"), only(&["xdg-terminal-exec", "kitty"])),
+            Some(argv(&["xdg-terminal-exec", "htop", "-d", "5"]))
+        );
+        assert_eq!(
+            terminal_argv(&app, Some("wezterm"), only(&["wezterm", "xterm"])),
+            Some(argv(&["wezterm", "start", "--", "htop", "-d", "5"]))
+        );
+        assert_eq!(
+            terminal_argv(
+                &app,
+                Some("/opt/bin/foot --server"),
+                only(&["/opt/bin/foot"])
+            ),
+            Some(argv(&["/opt/bin/foot", "--server", "htop", "-d", "5"]))
+        );
+        assert_eq!(
+            terminal_argv(&app, Some("mine"), only(&["mine"])),
+            Some(argv(&["mine", "-e", "htop", "-d", "5"]))
+        );
+        // $TERMINAL naming something missing falls through to the known list.
+        assert_eq!(
+            terminal_argv(&app, Some("gone"), only(&["konsole", "xterm"])),
+            Some(argv(&["konsole", "-e", "htop", "-d", "5"]))
+        );
+        assert_eq!(
+            terminal_argv(&app, None, only(&["gnome-terminal"])),
+            Some(argv(&["gnome-terminal", "--", "htop", "-d", "5"]))
+        );
+        assert_eq!(terminal_argv(&app, Some(""), only(&[])), None);
+    }
+
+    #[test]
+    fn application_paths_follow_the_desktop_entry_spec() {
+        assert_eq!(application_path("org.gnome.Papers"), "/org/gnome/Papers");
+        assert_eq!(application_path("org.my-app.Main"), "/org/my_app/Main");
+    }
     #[test]
     fn default_replaces_only_its_type() {
         let text = "[Added Associations]\ntext/plain=a.desktop;\n\n[Default Applications]\ntext/plain=b.desktop;\nimage/png=c.desktop;\n";
@@ -386,8 +576,6 @@ mod tests {
             "[Added Associations]\nx=y\n\n[Default Applications]\nimage/png=z.desktop;\n"
         );
     }
-
-    use super::*;
 
     #[test]
     fn dashes_map_to_subdirectories() {

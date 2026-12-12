@@ -268,8 +268,18 @@ pub fn remember_folder(app_id: &str, folder: &Path) {
     let Some(text) = folder.to_str() else {
         return;
     };
-    let file = memory_file();
-    let mut table: toml::Table = std::fs::read_to_string(&file)
+    remember_folder_in(&memory_file(), app_id, text);
+}
+
+/// Serialises the read-modify-write of the memory file, so that two dialogs closing at
+/// once do not drop each other's folder.
+static MEMORY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// [`remember_folder`] for the memory file `file`. The new table goes to a temporary file
+/// next to it and is renamed over it, so a crash never leaves a truncated table behind.
+fn remember_folder_in(file: &Path, app_id: &str, text: &str) {
+    let _guard = MEMORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut table: toml::Table = std::fs::read_to_string(file)
         .ok()
         .and_then(|t| t.parse().ok())
         .unwrap_or_default();
@@ -285,7 +295,14 @@ pub fn remember_folder(app_id: &str, folder: &Path) {
     let written = file
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&file, table.to_string()));
+        .and_then(|()| {
+            let temporary = file.with_extension("toml.tmp");
+            std::fs::write(&temporary, table.to_string())
+                .and_then(|()| std::fs::rename(&temporary, file))
+                .inspect_err(|_| {
+                    let _ = std::fs::remove_file(&temporary);
+                })
+        });
     if let Err(e) = written {
         log::debug!("cannot remember the folder in {}: {e}", file.display());
     }
@@ -294,6 +311,23 @@ pub fn remember_folder(app_id: &str, folder: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_memories_all_survive_and_leave_no_temporary() {
+        let dir = std::env::temp_dir().join(format!("xdpg-places-{}", std::process::id()));
+        let file = dir.join("state").join("file-chooser.toml");
+        std::thread::scope(|scope| {
+            for i in 0..16 {
+                let file = &file;
+                scope.spawn(move || remember_folder_in(file, &format!("app{i}"), "/tmp"));
+            }
+        });
+        let table: toml::Table = std::fs::read_to_string(&file).unwrap().parse().unwrap();
+        assert_eq!(table["folders"].as_table().unwrap().len(), 16);
+        let leftovers = std::fs::read_dir(file.parent().unwrap()).unwrap().count();
+        assert_eq!(leftovers, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn user_dirs_expand_home_and_skip_unset_ones() {

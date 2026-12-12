@@ -117,26 +117,6 @@ fn string(options: &HashMap<String, OwnedVariant>, key: &str) -> Option<String> 
         .filter(|s| !s.is_empty())
 }
 
-/// `file://` URI of an absolute path.
-pub(super) fn file_uri(path: &Path) -> String {
-    use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
-    const PATH: &AsciiSet = &CONTROLS
-        .add(b' ')
-        .add(b'"')
-        .add(b'#')
-        .add(b'%')
-        .add(b'<')
-        .add(b'>')
-        .add(b'?')
-        .add(b'`')
-        .add(b'{')
-        .add(b'}');
-    format!(
-        "file://{}",
-        utf8_percent_encode(&path.to_string_lossy(), PATH)
-    )
-}
-
 #[zbus::interface(name = "org.freedesktop.impl.portal.Account")]
 impl Portal {
     #[zbus(out_args("response", "results"))]
@@ -145,7 +125,7 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _window: String,
+        parent_window: String,
         options: HashMap<String, OwnedVariant>,
     ) -> (u32, Results) {
         let reason = string(&options, "reason");
@@ -169,12 +149,14 @@ impl Portal {
             };
             let answer = dialog::show(
                 &ui,
-                dialog::Options::new(t!("account.window_title").into_owned(), 440.0, 400.0),
+                dialog::Options::new(t!("account.window_title").into_owned(), 440.0, 400.0)
+                    .parent(&parent_window),
                 move |reply, window, cx| Share::new(spec, reply, window, cx),
             )
             .await;
-            let Some(Shared { name, picture }) = answer else {
-                return request::cancelled();
+            let Shared { name, picture } = match dialog::answered(answer) {
+                Ok(shared) => shared,
+                Err(response) => return response,
             };
             let mut results = Results::new();
             let mut put = |key: &str, value: String| {
@@ -186,7 +168,7 @@ impl Portal {
             put("id", username.clone());
             put("name", if name.is_empty() { username } else { name });
             if let Some(picture) = picture {
-                put("image", file_uri(&picture));
+                put("image", super::file_chooser::paths::uri(&picture));
             }
             (request::SUCCESS, results)
         };
@@ -376,13 +358,5 @@ mod tests {
         assert_eq!(gecos_name("Ada Lovelace"), Some("Ada Lovelace"));
         assert_eq!(gecos_name(",Room 1"), None);
         assert_eq!(gecos_name(""), None);
-    }
-
-    #[test]
-    fn file_uri_escapes_what_a_uri_cannot_carry() {
-        assert_eq!(
-            file_uri(Path::new("/home/a b/#1/é.png")),
-            "file:///home/a%20b/%231/%C3%A9.png"
-        );
     }
 }
