@@ -17,7 +17,7 @@ use std::{
     io::{self, BufRead, BufReader, Write},
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
@@ -75,7 +75,7 @@ impl Niri {
         if let Some(path) = self.capture(shot, None)? {
             return Ok(path);
         }
-        let path = fallback_path()?;
+        let path = super::new_picture_path()?;
         self.capture(shot, Some(&path))?
             .ok_or_else(|| io::Error::other("niri wrote no screenshot file"))
     }
@@ -133,19 +133,6 @@ fn read_line(
         )),
         _ => Ok(()),
     }
-}
-
-/// A file in the runtime directory, for when niri's own `screenshot-path` is off.
-fn fallback_path() -> io::Result<PathBuf> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join(crate::APP_ID);
-    std::fs::create_dir_all(&dir)?;
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    Ok(dir.join(format!("screenshot-{nanos}.png")))
 }
 
 // The wire format

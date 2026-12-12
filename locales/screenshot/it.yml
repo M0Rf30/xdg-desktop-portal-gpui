@@ -12,7 +12,7 @@ screenshot:
   area_detail: Trascina sulla parte da catturare
   active_window: Finestra attiva
   active_window_detail: La finestra con il focus
-  area_hint: Trascina per selezionare un'area, Esc per annullare
+  area_hint: Trascina per selezionare un'area, Esc o clic destro per annullare
   area_size: "%{w} × %{h}"
   pointer: Includi il puntatore
   pointer_detail: Mostra il puntatore del mouse nell'immagine
@@ -21,3 +21,9 @@ screenshot:
   no_delay: Nessuno
   seconds: "%{n} s"
   capture: Cattura schermata
+  pick_hint: Clicca un pixel per sceglierne il colore, Esc o clic destro per annullare
+  pick_window_title: Scegli una finestra
+  pick_window_subtitle_app: "%{app} vuole una cattura di una delle tue finestre"
+  pick_window_subtitle: Un'app vuole una cattura di una delle tue finestre
+  no_windows: Nessuna finestra da catturare
+  select: Seleziona
