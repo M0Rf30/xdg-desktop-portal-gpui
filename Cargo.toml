@@ -1,7 +1,7 @@
 [package]
 name = "xdg-desktop-portal-gpui"
 description = "An xdg-desktop-portal backend with GPUI dialogs"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/M0Rf30/xdg-desktop-portal-gpui"
@@ -18,13 +18,14 @@ futures = "0.3.34"
 log = "0.4.35"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 freedesktop-desktop-entry = "0.8.4"
-freedesktop-icons = "0.4.0"
 rust-i18n = "4.2.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0"
 toml = "1.2.3"
 notify = "9.0.0"
 percent-encoding = "2.3.2"
+# Reads the recent files' XBEL (src/portals/file_chooser/recent.rs); already linked for fontconfig.
+roxmltree = "0.21"
 png = "0.18"
 nix = { version = "0.32.0", features = ["user", "fs", "mman"] }
 libc = "0.2"
@@ -50,6 +51,8 @@ uuid = { version = "1", features = ["v5"] }
 
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }
+# `CosmicTextSystem`, gpui's real text shaping on Linux, for the input tests that need bidi glyph positions.
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 # `try_load_locales`, to read locales/*.yml in the tests the way the `i18n!` macro does.
 rust-i18n = { version = "4.2.4", features = ["load-path"] }
 # `p2p`, to talk to the portal's objects over a socket pair in the tests, without a bus.
@@ -66,11 +69,20 @@ calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee
 khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
 
 # Local copies of two gpui 0.3.0 crates, changed for memory and size (the diffs are small and
-# commented where they are). Drop the patch when gpui has equivalents.
-# gpui_platform_linux: releases the GPU context ten seconds after the last window closes
-# (upstream keeps a Vulkan device of tens of MB for the life of the process); at most four
-# background worker threads instead of one per core; no Secret Service (oo7) and no
-# notification (notify-rust) clients, which this portal never calls.
+# commented where they are). Drop the patch when gpui has equivalents. Upstreaming status:
+# - Vulkan-only instance first (gpui_renderer_wgpu): https://github.com/zed-industries/gpui/pull/452
+#   (draft; the author still has to sign the CLA).
+# - Worker thread count (GPUI_BACKGROUND_THREADS) and optional oo7/notify-rust (features
+#   `credentials` and `system-notifications`) in gpui_platform_linux: branches
+#   background-thread-count and optional-keyring-notifications on
+#   https://github.com/M0Rf30/gpui, to be proposed in a GitHub Discussion first, as
+#   CONTRIBUTING.md asks for features.
+# - Releasing the GPU context with no window (https://github.com/zed-industries/gpui/issues/375)
+#   needs no patch: src/memory.rs puts gpui in headless mode with the public
+#   App::request_windowing, which drops the display connection and the context.
+# gpui_platform_linux: at most four background worker threads instead of one per core; no
+# Secret Service (oo7) and no notification (notify-rust) clients, which this portal never
+# calls.
 gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
 # gpui_renderer_wgpu: tries a Vulkan-only instance first, so a machine with a hardware Vulkan
 # GPU does not load Mesa's EGL and software (LLVM) stack just to list GL adapters.
