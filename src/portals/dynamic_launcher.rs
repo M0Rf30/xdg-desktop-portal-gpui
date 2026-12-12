@@ -26,7 +26,7 @@ use crate::{
     input::{self, InputState},
     request::{self, Results},
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 /// Launcher type bits of `SupportedLauncherTypes`.
@@ -303,15 +303,12 @@ impl Render for Install {
                 .into_any_element()
         };
 
-        let card = div()
+        let card = widgets::card(&t)
             .flex()
+            .mirrored()
             .items_center()
             .gap_4()
             .p_4()
-            .rounded_lg()
-            .bg(t.bg)
-            .border_1()
-            .border_color(t.border)
             .child(icon)
             .child(
                 div()

@@ -53,7 +53,7 @@ use crate::{
     dialog::{self, Cancel, Confirm, Reply},
     request::{self, Results},
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 /// Longest delay the dialog offers, in seconds.
@@ -616,17 +616,14 @@ impl Target {
 
 /// One line of the dialog: a title and an explanation on the left, a control on the right.
 fn setting(title: &str, detail: &str, control: impl IntoElement, t: &Theme) -> impl IntoElement {
-    div()
+    widgets::card(t)
         .flex()
+        .mirrored()
         .items_center()
         .justify_between()
         .gap_3()
         .px_3()
         .py_3()
-        .rounded_md()
-        .bg(t.surface)
-        .border_1()
-        .border_color(t.border)
         .child(
             div()
                 .flex()
@@ -666,21 +663,12 @@ impl Render for Dialog {
                     .child(
                         div()
                             .flex()
+                            .mirrored()
                             .items_baseline()
                             .gap_3()
                             .min_w_0()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(widgets::row_fg(selected, &t))
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .map(widgets::small)
-                                    .text_color(widgets::row_muted(selected, &t))
-                                    .child(detail),
-                            ),
+                            .child(div().text_sm().text_color(t.fg).child(title))
+                            .child(div().map(widgets::small).text_color(t.muted).child(detail)),
                     )
             })
             .collect::<Vec<_>>();
@@ -692,18 +680,7 @@ impl Render for Dialog {
             }));
 
         let step = |id: &'static str, icon: &'static str, enabled: bool, t: &Theme| {
-            div()
-                .id(id)
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(28.0))
-                .rounded_md()
-                .bg(t.surface_2)
-                .opacity(if enabled { 1.0 } else { 0.45 })
-                .when(enabled, |s| s.cursor_pointer())
-                .child(widgets::icon(icon, 14.0, t.fg))
+            widgets::icon_button(id, icon, enabled, t)
         };
         let delay = div()
             .flex()

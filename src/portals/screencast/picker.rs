@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use gpui::{
     App, Context, Div, FocusHandle, InteractiveElement, IntoElement, KeyBinding, ParentElement,
     Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
-    actions, div, prelude::FluentBuilder, px,
+    actions, div, prelude::FluentBuilder,
 };
 
 use super::{MONITOR, Monitor, Source, Toplevel, VIRTUAL, WINDOW};
@@ -16,7 +16,7 @@ use crate::{
     dialog::{self, Cancel, Confirm, Reply},
     portals::remote_desktop::{KEYBOARD, POINTER},
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 actions!(screencast, [SelectPrevious, SelectNext, Toggle]);
@@ -125,12 +125,7 @@ const DEVICE_ROWS: [(u32, &str, &str); 2] = [
 /// A row of the remote-desktop dialog: a checkbox for something the app may be allowed,
 /// with a line on what it lets the app do. `index` tells the rows apart.
 fn consent_row(index: usize, allowed: bool, label: &str, detail: &str, t: &Theme) -> Stateful<Div> {
-    div()
-        .id(("device", index))
-        .flex()
-        .items_center()
-        .gap_2()
-        .cursor_pointer()
+    widgets::row(("device", index), false, t)
         .child(widgets::checkbox(("device-box", index), allowed, t))
         .child(
             // Bounded so a long detail (the clipboard's, in Italian) wraps inside the dialog.
@@ -405,31 +400,12 @@ impl Render for Picker {
             )
             .children(clipboard);
 
-        let tabs = div()
-            .flex()
-            .flex_none()
-            .gap_1()
-            .p_1()
-            .rounded_md()
-            .bg(t.surface)
-            .border_1()
-            .border_color(t.border)
-            .children(self.tabs.iter().map(|&tab| {
-                let active = tab == self.tab;
-                div()
-                    .id(tab.id())
-                    .flex_1()
-                    .flex()
-                    .justify_center()
-                    .py_1()
-                    .rounded(px(6.0))
-                    .text_sm()
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(t.selection_bg).text_color(t.selection_fg))
-                    .when(!active, |d| d.text_color(t.muted))
-                    .child(tab.label())
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx)))
-            }));
+        let tabs = widgets::segmented(&t).children(self.tabs.iter().map(|&tab| {
+            widgets::segment(tab.id(), tab.label(), tab == self.tab, &t)
+                .flex_1()
+                .justify_center()
+                .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx)))
+        }));
 
         let rows = div()
             .id("sources")
@@ -452,12 +428,10 @@ impl Render for Picker {
                 }
                 let icon = match &item.source {
                     Source::Monitor(_) => {
-                        widgets::icon("screencast-monitor", 24.0, widgets::row_fg(selected, &t))
-                            .into_any_element()
+                        widgets::icon("screencast-monitor", 24.0, t.fg).into_any_element()
                     }
                     Source::Virtual => {
-                        widgets::icon("screencast-virtual", 24.0, widgets::row_fg(selected, &t))
-                            .into_any_element()
+                        widgets::icon("screencast-virtual", 24.0, t.fg).into_any_element()
                     }
                     Source::Window(_) => {
                         widgets::app_icon(item.icon.clone(), &item.app_name, 32.0, &t)
@@ -475,14 +449,14 @@ impl Render for Picker {
                         .child(
                             div()
                                 .text_sm()
-                                .text_color(widgets::row_fg(selected, &t))
+                                .text_color(t.fg)
                                 .truncate()
                                 .child(item.title.clone()),
                         )
                         .children(item.detail.clone().map(|d| {
                             div()
                                 .map(widgets::small)
-                                .text_color(widgets::row_muted(selected, &t))
+                                .text_color(t.muted)
                                 .truncate()
                                 .child(d)
                         })),
@@ -524,12 +498,13 @@ impl Render for Picker {
         let remember = div()
             .id("remember")
             .flex()
+            .mirrored()
             .items_center()
             .gap_2()
             .cursor_pointer()
             .child(widgets::checkbox("remember-box", self.remember, &t))
             .child(
-                div().text_sm().text_color(t.fg_2).child(
+                div().text_sm().text_color(t.fg).child(
                     if controls {
                         rust_i18n::t!("remote_desktop.remember")
                     } else {

@@ -25,7 +25,7 @@ use crate::{
     input::{self, InputState, TextChanged},
     request::{self, Results},
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 actions!(app_chooser, [SelectPrevious, SelectNext]);
@@ -365,8 +365,7 @@ impl Render for Chooser {
                     .id("apps")
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .px_1()
+                    .gap_0p5()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -384,13 +383,13 @@ impl Render for Chooser {
                                     .child(
                                         div()
                                             .text_sm()
-                                            .text_color(widgets::row_fg(selected, &t))
+                                            .text_color(t.fg)
                                             .truncate()
                                             .child(app.name.clone()),
                                     )
                                     .children(app.comment.clone().map(|c| {
                                         widgets::small(div())
-                                            .text_color(widgets::row_muted(selected, &t))
+                                            .text_color(t.muted)
                                             .truncate()
                                             .child(c)
                                     })),
@@ -432,6 +431,7 @@ impl Render for Chooser {
         let remember = div()
             .id("remember")
             .flex()
+            .mirrored()
             .items_center()
             .gap_2()
             .cursor_pointer()
@@ -439,7 +439,7 @@ impl Render for Chooser {
             .child(
                 div()
                     .text_sm()
-                    .text_color(t.fg_2)
+                    .text_color(t.fg)
                     .child(t!("app_chooser.remember").into_owned()),
             )
             .on_click(cx.listener(|this, _, _, cx| {

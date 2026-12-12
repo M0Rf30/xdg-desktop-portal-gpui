@@ -733,20 +733,16 @@ impl Preview {
 impl Render for Preview {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Theme::get(cx);
-        let preview = div()
+        let preview = widgets::card(&t)
             .flex_1()
             .min_h_0()
-            .rounded_md()
             .overflow_hidden()
-            .bg(t.surface)
-            .border_1()
-            .border_color(t.border)
             .child(
                 img(self.image.clone())
                     .size_full()
                     .object_fit(ObjectFit::Cover),
             );
-        let choices = div().flex().gap_2().children(
+        let choices = widgets::segmented(&t).children(
             [
                 (
                     Target::Background,
@@ -765,10 +761,9 @@ impl Render for Preview {
                 ),
             ]
             .map(|(target, id, label)| {
-                widgets::row(id, self.target == target, &t)
+                widgets::segment(id, label, self.target == target, &t)
                     .flex_1()
                     .justify_center()
-                    .child(div().text_sm().text_color(t.fg).child(label))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.target = target;
                         cx.notify();

@@ -46,7 +46,7 @@ use crate::{
         trigger::Trigger,
     },
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 const VERSION: u32 = 2;
@@ -1012,7 +1012,11 @@ impl Render for Binder {
                 .px_2()
                 .rounded_md()
                 .border_1()
-                .border_color(if capturing { t.accent } else { t.border })
+                .border_color(if capturing {
+                    t.border_focused
+                } else {
+                    t.border_variant
+                })
                 .bg(t.surface)
                 .text_color(label_color)
                 .cursor_pointer()
@@ -1044,7 +1048,7 @@ impl Render for Binder {
                 .rounded_md()
                 .when(row.trigger.is_some(), |d| {
                     d.cursor_pointer()
-                        .hover(|s| s.bg(t.surface_2))
+                        .hover(|s| s.bg(t.hover))
                         .child(widgets::icon("close", 12.0, t.muted))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.rows[i].trigger = None;
@@ -1054,6 +1058,7 @@ impl Render for Binder {
                 });
             div()
                 .flex()
+                .mirrored()
                 .items_center()
                 .gap_2()
                 .px_3()
@@ -1108,6 +1113,7 @@ impl Render for Binder {
                 let copy_line = line.clone();
                 div()
                     .flex()
+                    .mirrored()
                     .items_center()
                     .gap_2()
                     .child(
@@ -1135,18 +1141,16 @@ impl Render for Binder {
                         })),
                     )
             });
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
+            widgets::callout(&t)
                 .child(
                     div()
                         .flex()
+                        .mirrored()
                         .items_start()
                         .gap_2()
                         .child(widgets::icon("warning", 14.0, t.warning))
                         // Without a width bound the note runs past the dialog instead of wrapping.
-                        .child(div().flex_1().min_w_0().child(widgets::note(message, &t))),
+                        .child(div().flex_1().min_w_0().text_sm().child(message)),
                 )
                 .children(copy)
         });

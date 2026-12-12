@@ -12,9 +12,10 @@
 //! toplevel, parents the dialog to it. A dialog that [`Options::activation`] marks can ask
 //! for an XDG activation token with [`activation_token`] (see [`wayland`] for both).
 //!
-//! The layout is a skwir modal panel's (`crates/ui/src/modal.rs`, `form.rs`; Apache-2.0): the
-//! panel ground, 12 px of padding at the desktop's text size, a title in the title size, the
-//! sections 12 px apart, and a footer of outlined buttons, the answer last.
+//! The layout is a Zed modal's: the elevated ground inside a hairline border (the window has
+//! no shadow or rounded corners to give, the compositor draws its own), 12 px of padding at
+//! the desktop's text size, a 16 px title, the sections 12 px apart, and a footer under a
+//! divider that runs edge to edge, the buttons outlined or tinted, the answer last.
 
 mod wayland;
 
@@ -31,7 +32,8 @@ use gpui::{
     InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString, Styled,
     TitlebarOptions, Window, WindowBounds, WindowKind, WindowOptions, actions, div,
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
-    px, size,
+    prelude::FluentBuilder,
+    px, rems, size,
 };
 
 use uuid::Uuid;
@@ -41,6 +43,7 @@ use crate::{
     bridge::Ui,
     request::{self, Response},
     theme::Theme,
+    widgets::Mirrored,
 };
 
 actions!(portal_dialog, [Cancel, Confirm]);
@@ -356,6 +359,8 @@ fn overlay_window(output: Option<&str>, cx: &App) -> WindowOptions {
 /// to it. It pads and spaces what it holds (skwir's panel: `p_3`, `gap_3`), so the header,
 /// body and footer carry no padding of their own.
 pub fn root(focus: &FocusHandle, t: &Theme) -> Div {
+    // Text starts at the right in a right-to-left language.
+    let rtl = crate::i18n::rtl();
     div()
         .key_context(KEY_CONTEXT)
         .track_focus(focus)
@@ -365,8 +370,11 @@ pub fn root(focus: &FocusHandle, t: &Theme) -> Div {
         .gap_3()
         .p_3()
         .bg(t.bg)
+        .border_1()
+        .border_color(t.border_variant)
         .text_color(t.fg)
         .text_sm()
+        .when(rtl, |d| d.text_right())
         .font_family(t.font_family())
 }
 
@@ -382,10 +390,11 @@ pub fn header(
         .flex_col()
         .gap_1()
         .min_w_0()
-        .child(div().text_lg().text_color(t.fg).child(title.into()))
+        .child(div().text_base().text_color(t.fg).child(title.into()))
         .children(subtitle.map(|s| div().text_sm().text_color(t.muted).child(s)));
     div()
         .flex()
+        .mirrored()
         .flex_none()
         .items_center()
         .gap_3()
@@ -398,15 +407,24 @@ pub fn body() -> Div {
     div().flex().flex_col().flex_1().min_h_0().gap_3()
 }
 
-/// The bottom row of buttons, aligned to the right.
-pub fn footer(_t: &Theme) -> Div {
+/// The bottom row of buttons, aligned to the right (the left, the answer first, in a
+/// right-to-left language), under a divider that runs to the
+/// dialog's edges (Zed's modal footer: 8 px of padding, a variant border above).
+pub fn footer(t: &Theme) -> Div {
     div()
         .flex()
+        .mirrored()
         .flex_none()
         .flex_wrap()
-        .justify_end()
+        .justify_trailing()
         .items_center()
         .gap_2()
+        .mx(rems(-0.75))
+        .mb(rems(-0.75))
+        .px(rems(0.75))
+        .py_2()
+        .border_t_1()
+        .border_color(t.border_variant)
 }
 
 #[cfg(test)]

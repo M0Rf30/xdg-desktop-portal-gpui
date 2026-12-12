@@ -1,8 +1,7 @@
 //! Single-line text fields for the dialogs: selection, clipboard, IME, word movement, undo and
 //! a blinking caret. Built on gpui's `EntityInputHandler`, after the official `input` example,
-//! and styled like skwir's field (`controls::field`): body text in `text`, `muted` placeholder,
-//! the selection's own ground for selected text. Put the field in `widgets::field_frame` for
-//! its box.
+//! and styled like Zed's input: body text in `text`, the placeholder colour for the hint, the
+//! accent wash for selected text. Put the field in `widgets::field_frame` for its box.
 //!
 //! Enter and Tab are not bound in the field: Enter reaches the dialog's `Confirm`, Escape its
 //! `Cancel`.
@@ -721,8 +720,8 @@ pub fn field(
         placeholder: placeholder.into(),
         colors: Colors {
             text: theme.fg.into(),
-            placeholder: theme.muted.into(),
-            selection: theme.selection_bg.into(),
+            placeholder: theme.placeholder.into(),
+            selection: theme.text_selection.into(),
         },
     }
 }
@@ -892,13 +891,20 @@ impl Element for TextElement {
             .text_system()
             .shape_line(text, font_size, &runs, None);
 
-        // Keep the caret inside the box.
+        // Keep the caret inside the box. A right-to-left language starts at the right edge
+        // (the placeholder and a text that fits are flush right, the caret of an empty field
+        // at the end of its placeholder).
+        let rtl = crate::i18n::rtl();
         let caret_x = if empty {
-            Pixels::ZERO
+            if rtl {
+                (line.width - CARET_W).max(Pixels::ZERO)
+            } else {
+                Pixels::ZERO
+            }
         } else {
             line.x_for_index(input.cursor())
         };
-        let mut scroll_x = input.scroll_x;
+        let mut scroll_x = input.scroll_x.max(Pixels::ZERO);
         if empty || line.width <= bounds.size.width {
             scroll_x = Pixels::ZERO;
         } else if caret_x < scroll_x {
@@ -907,6 +913,10 @@ impl Element for TextElement {
             scroll_x = caret_x + CARET_W - bounds.size.width;
         }
 
+        // Where the text starts, left of the box's edge: negative when it is pushed right.
+        if rtl && line.width < bounds.size.width {
+            scroll_x = line.width - bounds.size.width;
+        }
         let top = bounds.top();
         let bottom = bounds.bottom();
         let left = bounds.left() - scroll_x;

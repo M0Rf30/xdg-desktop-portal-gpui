@@ -38,6 +38,7 @@ use crate::{
     capture::{Image, crop_rgba},
     dialog::{self, Cancel, Reply},
     theme::Theme,
+    widgets,
 };
 
 /// Smallest side, in logical pixels, a selection must have to count; a click or a twitch of
@@ -259,7 +260,7 @@ impl Render for Overlay {
             .filter(|_| self.mode == Mode::Color)
             .and_then(|at| Some((at, self.color_at(at, window)?)))
             .map(|(at, [r, g, b, _])| {
-                div()
+                widgets::chip(&t)
                     .absolute()
                     .left(at.x + px(18.0))
                     .top(at.y + px(18.0))
@@ -267,12 +268,6 @@ impl Render for Overlay {
                     .items_center()
                     .gap_2()
                     .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(t.surface)
-                    .border_1()
-                    .border_color(t.border)
-                    .text_color(t.fg)
                     .child(
                         div()
                             .size(px(16.0))
@@ -352,17 +347,7 @@ impl Render for Overlay {
                     .right_0()
                     .flex()
                     .justify_center()
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(t.surface)
-                            .border_1()
-                            .border_color(t.border)
-                            .text_color(t.fg)
-                            .child(hint),
-                    ),
+                    .child(widgets::chip(&t).child(hint)),
             )
             .children(chip)
     }

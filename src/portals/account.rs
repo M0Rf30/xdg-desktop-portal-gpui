@@ -24,7 +24,7 @@ use crate::{
     input::{self, InputState},
     request::{self, Results},
     theme::Theme,
-    widgets::{self, Kind},
+    widgets::{self, Kind, Mirrored},
 };
 
 pub struct Portal {
@@ -237,16 +237,12 @@ impl Render for Share {
         };
         let has_picture = self.identity.picture.is_some();
 
-        let card = div()
+        let card = widgets::card(&t)
             .flex()
             .flex_col()
             .items_center()
             .gap_3()
             .p_4()
-            .rounded_lg()
-            .bg(t.surface)
-            .border_1()
-            .border_color(t.border)
             .child(widgets::avatar(
                 self.identity.picture.clone().filter(|_| self.share_picture),
                 &shown_name,
@@ -283,7 +279,7 @@ impl Render for Share {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(t.fg_2)
+                            .text_color(t.fg)
                             .child(SharedString::from(self.identity.username.clone())),
                     ),
             );
@@ -291,6 +287,7 @@ impl Render for Share {
         let picture_toggle = div()
             .id("share-picture")
             .flex()
+            .mirrored()
             .items_center()
             .gap_2()
             .cursor_pointer()
@@ -302,7 +299,7 @@ impl Render for Share {
             .child(
                 div()
                     .text_sm()
-                    .text_color(t.fg_2)
+                    .text_color(t.fg)
                     .child(t!("account.share_picture").into_owned()),
             )
             .on_click(cx.listener(|this, _, _, cx| {

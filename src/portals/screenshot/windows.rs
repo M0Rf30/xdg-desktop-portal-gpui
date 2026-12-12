@@ -143,14 +143,14 @@ impl Render for Picker {
                             .child(
                                 div()
                                     .text_sm()
-                                    .text_color(widgets::row_fg(selected, &t))
+                                    .text_color(t.fg)
                                     .truncate()
                                     .child(item.title.clone()),
                             )
                             .child(
                                 div()
                                     .map(widgets::small)
-                                    .text_color(widgets::row_muted(selected, &t))
+                                    .text_color(t.muted)
                                     .truncate()
                                     .child(item.app_name.clone()),
                             ),
