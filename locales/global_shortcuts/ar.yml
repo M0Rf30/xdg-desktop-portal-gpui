@@ -1,0 +1,41 @@
+_version: 1
+global_shortcuts:
+  window_title: "الاختصارات العامة"
+  title: "إعداد الاختصارات العامة"
+  title_app: "إعداد الاختصارات العامة لـ %{app}"
+  title_configure: "الاختصارات العامة"
+  title_configure_app: "الاختصارات العامة لـ %{app}"
+  subtitle: "اختر المفاتيح التي تنفّذ كل إجراء، حتى عندما لا يكون التطبيق في المقدمة."
+  hint: "انقر على حقل ثم اضغط المفاتيح. Backspace يمسحه، أما Esc فيوقف."
+  not_set: "غير معيّن"
+  press_keys: "اضغط المفاتيح…"
+  clash: "نفس مفاتيح «%{other}»"
+  needs_modifier: "أضف Ctrl أو Alt أو Super إلى هذا المفتاح"
+  missing_include: "لا يحمّل niri ملف الاختصارات بعد، لذا لن تعمل هذه المفاتيح. أضف هذا السطر في نهاية إعدادات niri:"
+  unusual_path: "لا يمكن إخبار %{compositor} بتشغيل %{path} لأن اسمه يحتوي على مسافات أو محارف خاصة، لذا لن تعمل هذه المفاتيح. ثبّت البوابة في مسار يتكوّن من الحروف والأرقام و . _ - / فقط."
+  copy: "انسخ"
+  copied: "تم النسخ"
+  cancel: "إلغاء"
+  bind: "عيّن"
+  save: "احفظ"
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Shift
+    super: Super
+    return: Enter
+    backspace: Backspace
+    delete: Delete
+    escape: Esc
+    tab: Tab
+    space: Space
+    up: "↑"
+    down: "↓"
+    left: "←"
+    right: "→"
+    home: Home
+    end: End
+    page_up: Page Up
+    page_down: Page Down
+    insert: Insert
+    print: Print Screen

@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "USB पहुँच की अनुमति दें"
+  title: "USB पहुँच की अनुमति दें?"
+  device: "USB डिवाइस"
+  device_id: "USB डिवाइस %{id}"
+  serial: "सीरियल %{serial}"
+  subtitle_app_one: "%{app} किसी USB डिवाइस तक पहुँचना चाहता है।"
+  subtitle_app_other: "%{app} USB डिवाइसों तक पहुँचना चाहता है।"
+  subtitle_one: "कोई अनुप्रयोग किसी USB डिवाइस तक पहुँचना चाहता है।"
+  subtitle_other: "कोई अनुप्रयोग USB डिवाइसों तक पहुँचना चाहता है।"
+  read_only: "केवल पढ़ने योग्य"
+  read_write: "पढ़ें और लिखें"
+  warning: "ऐप को आपके द्वारा अनुमत डिवाइसों का सीधा नियंत्रण मिल जाता है।"
+  deny: "अस्वीकार करें"
+  allow: "अनुमति दें"

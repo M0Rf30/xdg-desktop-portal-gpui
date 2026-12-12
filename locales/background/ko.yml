@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "백그라운드 활동"
+  title_unnamed: "앱이 백그라운드에서 실행 중입니다"
+  title: "%{name}이(가) 백그라운드에서 실행 중입니다"
+  subtitle: "열려 있는 창이 없습니다. 계속 실행하거나 종료하세요."
+  quit: "앱 종료"
+  allow_once: "한 번만 허용"
+  allow_always: "항상 허용"

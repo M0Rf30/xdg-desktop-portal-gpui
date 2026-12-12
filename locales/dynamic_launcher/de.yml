@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Starter installieren"
+  title: "Diesen Starter hinzufügen?"
+  title_webapp: "Diese Web-App installieren?"
+  subtitle: "%{app} möchte Ihren Anwendungen einen Starter hinzufügen."
+  name: "Name"
+  install: "Installieren"

@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "画面共有"
+  title: "共有する内容を選択"
+  subtitle_app_both: "%{app} が画面またはウィンドウを共有しようとしています"
+  subtitle_app_window: "%{app} がウィンドウを共有しようとしています"
+  subtitle_app_screen: "%{app} が画面を共有しようとしています"
+  subtitle_both: "アプリが画面またはウィンドウを共有しようとしています"
+  subtitle_window: "アプリがウィンドウを共有しようとしています"
+  subtitle_screen: "アプリが画面を共有しようとしています"
+  screens: "画面"
+  windows: "ウィンドウ"
+  no_screen: "共有できる画面がありません"
+  no_window: "共有できるウィンドウがありません"
+  virtual_title: "新しい仮想モニター"
+  virtual_detail: "そのアプリだけに見える追加のディスプレイ"
+  remember: "この選択を記憶する"
+  share: "共有"

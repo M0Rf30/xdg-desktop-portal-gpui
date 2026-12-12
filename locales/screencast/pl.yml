@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Udostępnianie ekranu"
+  title: "Wybierz, co udostępnić"
+  subtitle_app_both: "%{app} chce udostępnić ekran lub okno"
+  subtitle_app_window: "%{app} chce udostępnić okno"
+  subtitle_app_screen: "%{app} chce udostępnić ekran"
+  subtitle_both: "Aplikacja chce udostępnić ekran lub okno"
+  subtitle_window: "Aplikacja chce udostępnić okno"
+  subtitle_screen: "Aplikacja chce udostępnić ekran"
+  screens: "Ekrany"
+  windows: "Okna"
+  no_screen: "Brak ekranu do udostępnienia"
+  no_window: "Brak okna do udostępnienia"
+  virtual_title: "Nowy monitor wirtualny"
+  virtual_detail: "Dodatkowy ekran widoczny tylko dla aplikacji"
+  remember: "Zapamiętaj ten wybór"
+  share: "Udostępnij"

@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Otvori pomoću"
+  title: "Izaberite program"
+  title_file: "Otvori „%{name}“ pomoću"
+  subtitle_both: "%{description} · zatražio: %{requester}"
+  subtitle_requester: "Zatražio: %{requester}"
+  none_can_open: "Nijedan program ne može ovo da otvori"
+  no_match: "Nijedan program ne odgovara"
+  search: "Pretraži programe"
+  remember: "Uvek koristi za ovu vrstu datoteka"
+  open: "Otvori"

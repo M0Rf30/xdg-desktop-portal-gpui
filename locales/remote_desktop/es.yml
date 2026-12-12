@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Control remoto"
+  title: "¿Permitir el control remoto?"
+  subtitle_app_screen: "%{app} quiere controlar este equipo y compartir tu pantalla o una ventana"
+  subtitle_app: "%{app} quiere controlar este equipo"
+  subtitle_screen: "Una aplicación quiere controlar este equipo y compartir tu pantalla o una ventana"
+  subtitle: "Una aplicación quiere controlar este equipo"
+  keyboard: "Teclado"
+  keyboard_detail: "Pulsar teclas y escribir texto"
+  pointer: "Ratón y panel táctil"
+  pointer_detail: "Mover el puntero, hacer clic y desplazarse"
+  clipboard: "Portapapeles"
+  clipboard_detail: "Permitir que la aplicación lea lo que copias y ofrezca contenido para pegar"
+  remember: "Recordar esta elección"
+  allow: "Permitir"

@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Bildschirmfreigabe"
+  title: "Auswählen, was freigegeben werden soll"
+  subtitle_app_both: "%{app} möchte Ihren Bildschirm oder ein Fenster freigeben"
+  subtitle_app_window: "%{app} möchte ein Fenster freigeben"
+  subtitle_app_screen: "%{app} möchte Ihren Bildschirm freigeben"
+  subtitle_both: "Eine Anwendung möchte Ihren Bildschirm oder ein Fenster freigeben"
+  subtitle_window: "Eine Anwendung möchte ein Fenster freigeben"
+  subtitle_screen: "Eine Anwendung möchte Ihren Bildschirm freigeben"
+  screens: "Bildschirme"
+  windows: "Fenster"
+  no_screen: "Kein Bildschirm zum Freigeben"
+  no_window: "Kein Fenster zum Freigeben"
+  virtual_title: "Neuer virtueller Bildschirm"
+  virtual_detail: "Ein zusätzlicher Bildschirm, den nur die Anwendung sieht"
+  remember: "Diese Auswahl merken"
+  share: "Freigeben"

@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Asenna käynnistin"
+  title: "Lisätäänkö tämä käynnistin?"
+  title_webapp: "Asennetaanko tämä verkkosovellus?"
+  subtitle: "%{app} haluaa lisätä käynnistimen sovelluksiisi."
+  name: "Nimi"
+  install: "Asenna"

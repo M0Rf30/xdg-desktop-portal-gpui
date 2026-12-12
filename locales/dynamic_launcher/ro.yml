@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Instalează lansatorul"
+  title: "Adăugați acest lansator?"
+  title_webapp: "Instalați această aplicație web?"
+  subtitle: "%{app} dorește să adauge un lansator la aplicațiile dvs."
+  name: "Nume"
+  install: "Instalează"

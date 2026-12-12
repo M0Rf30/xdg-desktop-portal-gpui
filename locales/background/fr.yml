@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Activité en arrière-plan"
+  title_unnamed: "Une application s’exécute en arrière-plan"
+  title: "%{name} s’exécute en arrière-plan"
+  subtitle: "Elle n’a aucune fenêtre ouverte. Laissez-la continuer ou quittez-la."
+  quit: "Quitter l’application"
+  allow_once: "Autoriser une fois"
+  allow_always: "Toujours autoriser"

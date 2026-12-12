@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Installer starter"
+  title: "Legge til denne starteren?"
+  title_webapp: "Installere denne nettappen?"
+  subtitle: "%{app} vil legge til en starter blant programmene dine."
+  name: "Navn"
+  install: "Installer"

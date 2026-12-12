@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Задаване на фон"
+  title: "Задаване като фон"
+  subtitle: "Програма иска да смени фона ви."
+  desktop: "Работен плот"
+  lock_screen: "Заключен екран"
+  both: "И двата"
+  set: "Задаване"

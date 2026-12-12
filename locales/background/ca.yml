@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Activitat en segon pla"
+  title_unnamed: "Una aplicació s'està executant en segon pla"
+  title: "%{name} s'està executant en segon pla"
+  subtitle: "No té cap finestra oberta. Deixeu que continuï executant-se o sortiu-ne."
+  quit: "Surt de l'aplicació"
+  allow_once: "Permet una vegada"
+  allow_always: "Permet sempre"

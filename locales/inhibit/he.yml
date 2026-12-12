@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "יישום"
+  default_reason: "יישום ביקש להישאר פעיל"
+  shutdown_reason: "מאפשר ליישומים לשמור את עבודתם לפני סיום ההפעלה"

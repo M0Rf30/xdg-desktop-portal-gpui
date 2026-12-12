@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Aktywność w tle"
+  title_unnamed: "Aplikacja działa w tle"
+  title: "%{name} działa w tle"
+  subtitle: "Nie ma otwartych okien. Pozwól jej działać dalej lub zakończ ją."
+  quit: "Zakończ aplikację"
+  allow_once: "Zezwól raz"
+  allow_always: "Zawsze zezwalaj"

@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "अनुप्रयोग"
+  default_reason: "किसी ऐप ने सक्रिय बने रहने का अनुरोध किया"
+  shutdown_reason: "सत्र समाप्त होने से पहले ऐप को अपना काम सहेजने देता है"

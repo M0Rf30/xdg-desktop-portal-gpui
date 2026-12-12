@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "打开方式"
+  title: "选择应用程序"
+  title_file: "使用以下应用程序打开“%{name}”"
+  subtitle_both: "%{description} · 请求方：%{requester}"
+  subtitle_requester: "请求方：%{requester}"
+  none_can_open: "没有可以打开此内容的应用程序"
+  no_match: "没有匹配的应用程序"
+  search: "搜索应用程序"
+  remember: "始终用于此类文件"
+  open: "打开"

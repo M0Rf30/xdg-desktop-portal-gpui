@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "원격 제어"
+  title: "원격 제어를 허용할까요?"
+  subtitle_app_screen: "%{app}에서 이 컴퓨터를 제어하고 화면이나 창을 공유하려고 합니다"
+  subtitle_app: "%{app}에서 이 컴퓨터를 제어하려고 합니다"
+  subtitle_screen: "앱에서 이 컴퓨터를 제어하고 화면이나 창을 공유하려고 합니다"
+  subtitle: "앱에서 이 컴퓨터를 제어하려고 합니다"
+  keyboard: "키보드"
+  keyboard_detail: "키를 누르고 텍스트를 입력합니다"
+  pointer: "마우스 및 터치패드"
+  pointer_detail: "포인터를 이동하고 클릭하고 스크롤합니다"
+  clipboard: "클립보드"
+  clipboard_detail: "앱이 복사한 내용을 읽고 붙여넣을 내용을 제공하도록 허용합니다"
+  remember: "이 선택 기억"
+  allow: "허용"

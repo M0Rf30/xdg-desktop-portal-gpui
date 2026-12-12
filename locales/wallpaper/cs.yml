@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Nastavit tapetu"
+  title: "Nastavit jako tapetu"
+  subtitle: "Aplikace chce změnit vaši tapetu."
+  desktop: "Plocha"
+  lock_screen: "Zamykací obrazovka"
+  both: "Obojí"
+  set: "Nastavit"

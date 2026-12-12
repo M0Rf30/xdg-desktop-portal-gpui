@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Openen met"
+  title: "Kies een toepassing"
+  title_file: "“%{name}” openen met"
+  subtitle_both: "%{description} · gevraagd door %{requester}"
+  subtitle_requester: "Gevraagd door %{requester}"
+  none_can_open: "Geen enkele toepassing kan dit openen"
+  no_match: "Geen toepassing komt overeen"
+  search: "Toepassingen zoeken"
+  remember: "Altijd gebruiken voor dit bestandstype"
+  open: "Openen"

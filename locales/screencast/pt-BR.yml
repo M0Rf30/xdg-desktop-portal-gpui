@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Compartilhamento de tela"
+  title: "Escolha o que compartilhar"
+  subtitle_app_both: "%{app} quer compartilhar sua tela ou uma janela"
+  subtitle_app_window: "%{app} quer compartilhar uma janela"
+  subtitle_app_screen: "%{app} quer compartilhar sua tela"
+  subtitle_both: "Um aplicativo quer compartilhar sua tela ou uma janela"
+  subtitle_window: "Um aplicativo quer compartilhar uma janela"
+  subtitle_screen: "Um aplicativo quer compartilhar sua tela"
+  screens: "Telas"
+  windows: "Janelas"
+  no_screen: "Nenhuma tela para compartilhar"
+  no_window: "Nenhuma janela para compartilhar"
+  virtual_title: "Novo monitor virtual"
+  virtual_detail: "Uma tela extra que apenas o aplicativo vê"
+  remember: "Lembrar desta escolha"
+  share: "Compartilhar"

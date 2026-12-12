@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Pantaila partekatzea"
+  title: "Aukeratu zer partekatu"
+  subtitle_app_both: "%{app} aplikazioak zure pantaila edo leiho bat partekatu nahi du"
+  subtitle_app_window: "%{app} aplikazioak leiho bat partekatu nahi du"
+  subtitle_app_screen: "%{app} aplikazioak zure pantaila partekatu nahi du"
+  subtitle_both: "Aplikazio batek zure pantaila edo leiho bat partekatu nahi du"
+  subtitle_window: "Aplikazio batek leiho bat partekatu nahi du"
+  subtitle_screen: "Aplikazio batek zure pantaila partekatu nahi du"
+  screens: "Pantailak"
+  windows: "Leihoak"
+  no_screen: "Ez dago partekatzeko pantailarik"
+  no_window: "Ez dago partekatzeko leihorik"
+  virtual_title: "Monitore birtual berria"
+  virtual_detail: "Aplikazioak bakarrik ikusten duen pantaila gehigarri bat"
+  remember: "Gogoratu aukera hau"
+  share: "Partekatu"

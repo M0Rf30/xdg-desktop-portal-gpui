@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "აპლიკაცია"
+  reply: "პასუხი"
+  accept: "მიღება"
+  decline: "უარყოფა"
+  hang_up: "გათიშვა"
+  speaker_on: "დინამიკი ჩართულია"
+  speaker_off: "დინამიკი გამორთულია"

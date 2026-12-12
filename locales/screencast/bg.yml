@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Споделяне на екрана"
+  title: "Изберете какво да споделите"
+  subtitle_app_both: "%{app} иска да сподели екрана ви или прозорец"
+  subtitle_app_window: "%{app} иска да сподели прозорец"
+  subtitle_app_screen: "%{app} иска да сподели екрана ви"
+  subtitle_both: "Програма иска да сподели екрана ви или прозорец"
+  subtitle_window: "Програма иска да сподели прозорец"
+  subtitle_screen: "Програма иска да сподели екрана ви"
+  screens: "Екрани"
+  windows: "Прозорци"
+  no_screen: "Няма екран за споделяне"
+  no_window: "Няма прозорец за споделяне"
+  virtual_title: "Нов виртуален монитор"
+  virtual_detail: "Допълнителен дисплей, видим само за програмата"
+  remember: "Запомняне на избора"
+  share: "Споделяне"

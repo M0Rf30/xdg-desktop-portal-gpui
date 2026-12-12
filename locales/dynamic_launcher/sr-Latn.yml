@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Instaliraj pokretač"
+  title: "Dodati ovaj pokretač?"
+  title_webapp: "Instalirati ovaj veb program?"
+  subtitle: "Program %{app} želi da doda pokretač među vaše programe."
+  name: "Naziv"
+  install: "Instaliraj"

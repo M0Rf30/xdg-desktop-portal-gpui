@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Dela användaruppgifter"
+  title: "Dela dina uppgifter?"
+  title_app: "Dela dina uppgifter med %{app}?"
+  name: "Namn"
+  name_placeholder: "Ditt namn"
+  username: "Användarnamn"
+  share_picture: "Dela min bild"
+  dont_share: "Dela inte"
+  share: "Dela"

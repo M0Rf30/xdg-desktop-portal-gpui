@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Lietotne"
+  reply: "Atbildēt"
+  accept: "Pieņemt"
+  decline: "Noraidīt"
+  hang_up: "Nolikt klausuli"
+  speaker_on: "Skaļrunis ieslēgts"
+  speaker_off: "Skaļrunis izslēgts"

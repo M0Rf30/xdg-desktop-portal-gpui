@@ -1,0 +1,29 @@
+_version: 1
+screenshot:
+  title: Take a Screenshot
+  subtitle_app: "%{app} wants a picture of your screen"
+  subtitle: An app wants a picture of your screen
+  target: Capture
+  screen: Screen
+  screen_detail: The whole screen
+  window: Window
+  window_detail: Click the window to take
+  area: Area
+  area_detail: Drag over the part to take
+  active_window: Active window
+  active_window_detail: The window that has focus
+  area_hint: Drag to select an area, Esc or right click to cancel
+  area_size: "%{w} × %{h}"
+  pointer: Include pointer
+  pointer_detail: Show the mouse pointer in the picture
+  delay: Delay
+  delay_detail: Wait before taking the picture
+  no_delay: None
+  seconds: "%{n} s"
+  capture: Take Screenshot
+  pick_hint: Click a pixel to pick its colour, Esc or right click to cancel
+  pick_window_title: Choose a Window
+  pick_window_subtitle_app: "%{app} wants a picture of one of your windows"
+  pick_window_subtitle: An app wants a picture of one of your windows
+  no_windows: No windows to capture
+  select: Select

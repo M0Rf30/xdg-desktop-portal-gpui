@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Sovellus"
+  reply: "Vastaa"
+  accept: "Hyväksy"
+  decline: "Hylkää"
+  hang_up: "Lopeta puhelu"
+  speaker_on: "Kaiutin päällä"
+  speaker_off: "Kaiutin pois"

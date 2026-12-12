@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Άνοιγμα με"
+  title: "Επιλέξτε μια εφαρμογή"
+  title_file: "Άνοιγμα του «%{name}» με"
+  subtitle_both: "%{description} · ζητήθηκε από %{requester}"
+  subtitle_requester: "Ζητήθηκε από %{requester}"
+  none_can_open: "Καμία εφαρμογή δεν μπορεί να το ανοίξει"
+  no_match: "Καμία εφαρμογή δεν ταιριάζει"
+  search: "Αναζήτηση εφαρμογών"
+  remember: "Να χρησιμοποιείται πάντα για αυτόν τον τύπο αρχείου"
+  open: "Άνοιγμα"

@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Képernyőmegosztás"
+  title: "Válassza ki, mit oszt meg"
+  subtitle_app_both: "%{app} meg szeretné osztani a képernyőjét vagy egy ablakot"
+  subtitle_app_window: "%{app} meg szeretne osztani egy ablakot"
+  subtitle_app_screen: "%{app} meg szeretné osztani a képernyőjét"
+  subtitle_both: "Egy alkalmazás meg szeretné osztani a képernyőjét vagy egy ablakot"
+  subtitle_window: "Egy alkalmazás meg szeretne osztani egy ablakot"
+  subtitle_screen: "Egy alkalmazás meg szeretné osztani a képernyőjét"
+  screens: "Képernyők"
+  windows: "Ablakok"
+  no_screen: "Nincs megosztható képernyő"
+  no_window: "Nincs megosztható ablak"
+  virtual_title: "Új virtuális monitor"
+  virtual_detail: "Egy extra kijelző, amelyet csak az alkalmazás lát"
+  remember: "Választás megjegyzése"
+  share: "Megosztás"

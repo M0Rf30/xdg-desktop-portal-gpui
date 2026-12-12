@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Задаць шпалеры"
+  title: "Задаць як шпалеры"
+  subtitle: "Праграма хоча змяніць вашы шпалеры."
+  desktop: "Працоўны стол"
+  lock_screen: "Экран блакіроўкі"
+  both: "Абодва"
+  set: "Задаць"

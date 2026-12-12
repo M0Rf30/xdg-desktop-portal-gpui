@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Ireki honekin"
+  title: "Aukeratu aplikazio bat"
+  title_file: "Ireki “%{name}” honekin"
+  subtitle_both: "%{description} · %{requester} aplikazioak eskatuta"
+  subtitle_requester: "%{requester} aplikazioak eskatuta"
+  none_can_open: "Ez dago hau ireki dezakeen aplikaziorik"
+  no_match: "Ez dago bat datorren aplikaziorik"
+  search: "Bilatu aplikazioak"
+  remember: "Erabili beti fitxategi mota honetarako"
+  open: "Ireki"

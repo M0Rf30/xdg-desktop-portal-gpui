@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "遠端控制"
+  title: "要允許遠端控制嗎？"
+  subtitle_app_screen: "%{app} 想要控制這台電腦，並分享您的螢幕或視窗"
+  subtitle_app: "%{app} 想要控制這台電腦"
+  subtitle_screen: "有應用程式想要控制這台電腦，並分享您的螢幕或視窗"
+  subtitle: "有應用程式想要控制這台電腦"
+  keyboard: "鍵盤"
+  keyboard_detail: "按下按鍵並輸入文字"
+  pointer: "滑鼠與觸控板"
+  pointer_detail: "移動游標、點擊與捲動"
+  clipboard: "剪貼簿"
+  clipboard_detail: "允許應用程式讀取您複製的內容，並提供可貼上的內容"
+  remember: "記住這個選擇"
+  allow: "允許"

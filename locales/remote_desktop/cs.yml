@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Vzdálené ovládání"
+  title: "Povolit vzdálené ovládání?"
+  subtitle_app_screen: "Aplikace %{app} chce ovládat tento počítač a sdílet vaši obrazovku nebo okno"
+  subtitle_app: "Aplikace %{app} chce ovládat tento počítač"
+  subtitle_screen: "Aplikace chce ovládat tento počítač a sdílet vaši obrazovku nebo okno"
+  subtitle: "Aplikace chce ovládat tento počítač"
+  keyboard: "Klávesnice"
+  keyboard_detail: "Stisk kláves a psaní textu"
+  pointer: "Myš a touchpad"
+  pointer_detail: "Pohyb ukazatele, klikání a posouvání"
+  clipboard: "Schránka"
+  clipboard_detail: "Umožnit aplikaci číst, co kopírujete, a nabízet obsah k vložení"
+  remember: "Zapamatovat si tuto volbu"
+  allow: "Povolit"

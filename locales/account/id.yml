@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Bagikan Informasi Pengguna"
+  title: "Bagikan detail Anda?"
+  title_app: "Bagikan detail Anda dengan %{app}?"
+  name: "Nama"
+  name_placeholder: "Nama Anda"
+  username: "Nama pengguna"
+  share_picture: "Bagikan gambar saya"
+  dont_share: "Jangan Bagikan"
+  share: "Bagikan"

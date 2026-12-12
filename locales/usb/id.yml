@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Izinkan Akses USB"
+  title: "Izinkan akses USB?"
+  device: "Perangkat USB"
+  device_id: "Perangkat USB %{id}"
+  serial: "Nomor seri %{serial}"
+  subtitle_app_one: "%{app} ingin mengakses perangkat USB."
+  subtitle_app_other: "%{app} ingin mengakses perangkat USB."
+  subtitle_one: "Sebuah aplikasi ingin mengakses perangkat USB."
+  subtitle_other: "Sebuah aplikasi ingin mengakses perangkat USB."
+  read_only: "Hanya-baca"
+  read_write: "Baca dan tulis"
+  warning: "Aplikasi mendapat kendali langsung atas perangkat yang Anda izinkan."
+  deny: "Tolak"
+  allow: "Izinkan"

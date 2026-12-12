@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "इसके साथ खोलें"
+  title: "कोई अनुप्रयोग चुनें"
+  title_file: "“%{name}” को इसके साथ खोलें"
+  subtitle_both: "%{description} · अनुरोधकर्ता: %{requester}"
+  subtitle_requester: "अनुरोधकर्ता: %{requester}"
+  none_can_open: "इसे कोई अनुप्रयोग नहीं खोल सकता"
+  no_match: "कोई अनुप्रयोग मेल नहीं खाता"
+  search: "अनुप्रयोग खोजें"
+  remember: "इस प्रकार की फ़ाइल के लिए हमेशा इसी का उपयोग करें"
+  open: "खोलें"

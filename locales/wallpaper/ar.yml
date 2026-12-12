@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "تعيين الخلفية"
+  title: "تعيين كخلفية"
+  subtitle: "يريد تطبيق تغيير خلفيتك."
+  desktop: "سطح المكتب"
+  lock_screen: "شاشة القفل"
+  both: "كلاهما"
+  set: "عيّن"

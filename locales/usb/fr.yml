@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Autoriser l’accès USB"
+  title: "Autoriser l’accès USB ?"
+  device: "Périphérique USB"
+  device_id: "Périphérique USB %{id}"
+  serial: "Numéro de série %{serial}"
+  subtitle_app_one: "%{app} souhaite accéder à un périphérique USB."
+  subtitle_app_other: "%{app} souhaite accéder à des périphériques USB."
+  subtitle_one: "Une application souhaite accéder à un périphérique USB."
+  subtitle_other: "Une application souhaite accéder à des périphériques USB."
+  read_only: "Lecture seule"
+  read_write: "Lecture et écriture"
+  warning: "L’application obtient le contrôle direct des périphériques que vous autorisez."
+  deny: "Interdire"
+  allow: "Autoriser"

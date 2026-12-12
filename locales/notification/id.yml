@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Aplikasi"
+  reply: "Balas"
+  accept: "Terima"
+  decline: "Tolak"
+  hang_up: "Tutup telepon"
+  speaker_on: "Speaker hidup"
+  speaker_off: "Speaker mati"

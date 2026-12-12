@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "애플리케이션"
+  default_reason: "앱이 활성 상태를 유지하도록 요청했습니다"
+  shutdown_reason: "세션이 끝나기 전에 앱이 작업 내용을 저장할 수 있게 합니다"

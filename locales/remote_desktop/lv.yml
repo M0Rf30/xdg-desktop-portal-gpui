@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Attālā vadība"
+  title: "Atļaut attālo vadību?"
+  subtitle_app_screen: "%{app} vēlas vadīt šo datoru un kopīgot jūsu ekrānu vai logu"
+  subtitle_app: "%{app} vēlas vadīt šo datoru"
+  subtitle_screen: "Lietotne vēlas vadīt šo datoru un kopīgot jūsu ekrānu vai logu"
+  subtitle: "Lietotne vēlas vadīt šo datoru"
+  keyboard: "Tastatūra"
+  keyboard_detail: "Nospiest taustiņus un rakstīt tekstu"
+  pointer: "Pele un skārienpaliktnis"
+  pointer_detail: "Pārvietot rādītāju, klikšķināt un ritināt"
+  clipboard: "Starpliktuve"
+  clipboard_detail: "Ļaut lietotnei lasīt to, ko kopējat, un piedāvāt saturu ielīmēšanai"
+  remember: "Atcerēties šo izvēli"
+  allow: "Atļaut"

@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Kendali Jarak Jauh"
+  title: "Izinkan Kendali Jarak Jauh?"
+  subtitle_app_screen: "%{app} ingin mengendalikan komputer ini dan membagikan layar atau jendela Anda"
+  subtitle_app: "%{app} ingin mengendalikan komputer ini"
+  subtitle_screen: "Sebuah aplikasi ingin mengendalikan komputer ini dan membagikan layar atau jendela Anda"
+  subtitle: "Sebuah aplikasi ingin mengendalikan komputer ini"
+  keyboard: "Papan ketik"
+  keyboard_detail: "Menekan tombol dan mengetik teks"
+  pointer: "Tetikus dan panel sentuh"
+  pointer_detail: "Menggerakkan penunjuk, mengeklik, dan menggulir"
+  clipboard: "Papan klip"
+  clipboard_detail: "Biarkan aplikasi membaca yang Anda salin dan menawarkan konten untuk ditempel"
+  remember: "Ingat pilihan ini"
+  allow: "Izinkan"

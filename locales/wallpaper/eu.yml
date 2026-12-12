@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Ezarri horma-papera"
+  title: "Ezarri horma-paper gisa"
+  subtitle: "Aplikazio batek zure horma-papera aldatu nahi du."
+  desktop: "Mahaigaina"
+  lock_screen: "Blokeo-pantaila"
+  both: "Biak"
+  set: "Ezarri"

@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Aplicație"
+  reply: "Răspunde"
+  accept: "Acceptă"
+  decline: "Respinge"
+  hang_up: "Închide"
+  speaker_on: "Difuzor pornit"
+  speaker_off: "Difuzor oprit"

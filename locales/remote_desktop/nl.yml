@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Bediening op afstand"
+  title: "Bediening op afstand toestaan?"
+  subtitle_app_screen: "%{app} wil deze computer bedienen en je scherm of een venster delen"
+  subtitle_app: "%{app} wil deze computer bedienen"
+  subtitle_screen: "Een toepassing wil deze computer bedienen en je scherm of een venster delen"
+  subtitle: "Een toepassing wil deze computer bedienen"
+  keyboard: "Toetsenbord"
+  keyboard_detail: "Toetsen indrukken en tekst typen"
+  pointer: "Muis en touchpad"
+  pointer_detail: "De aanwijzer verplaatsen, klikken en scrollen"
+  clipboard: "Klembord"
+  clipboard_detail: "De toepassing laten lezen wat je kopieert en inhoud aanbieden om te plakken"
+  remember: "Deze keuze onthouden"
+  allow: "Toestaan"

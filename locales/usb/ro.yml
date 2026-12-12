@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Permite accesul USB"
+  title: "Permiteți accesul USB?"
+  device: "Dispozitiv USB"
+  device_id: "Dispozitiv USB %{id}"
+  serial: "Serie %{serial}"
+  subtitle_app_one: "%{app} dorește să acceseze un dispozitiv USB."
+  subtitle_app_other: "%{app} dorește să acceseze dispozitive USB."
+  subtitle_one: "O aplicație dorește să acceseze un dispozitiv USB."
+  subtitle_other: "O aplicație dorește să acceseze dispozitive USB."
+  read_only: "Doar citire"
+  read_write: "Citire și scriere"
+  warning: "Aplicația primește control direct asupra dispozitivelor pe care le permiteți."
+  deny: "Refuză"
+  allow: "Permite"

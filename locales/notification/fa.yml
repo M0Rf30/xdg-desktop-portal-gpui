@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "برنامه"
+  reply: "پاسخ"
+  accept: "پذیرفتن"
+  decline: "رد کردن"
+  hang_up: "قطع تماس"
+  speaker_on: "روشن کردن بلندگو"
+  speaker_off: "خاموش کردن بلندگو"

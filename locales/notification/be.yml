@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Праграма"
+  reply: "Адказаць"
+  accept: "Прыняць"
+  decline: "Адхіліць"
+  hang_up: "Спыніць выклік"
+  speaker_on: "Дынамік уключаны"
+  speaker_off: "Дынамік выключаны"

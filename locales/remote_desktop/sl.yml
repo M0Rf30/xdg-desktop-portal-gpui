@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Oddaljeno upravljanje"
+  title: "Dovoliti oddaljeno upravljanje?"
+  subtitle_app_screen: "Program %{app} želi upravljati ta računalnik ter deliti vaš zaslon ali okno"
+  subtitle_app: "Program %{app} želi upravljati ta računalnik"
+  subtitle_screen: "Program želi upravljati ta računalnik ter deliti vaš zaslon ali okno"
+  subtitle: "Program želi upravljati ta računalnik"
+  keyboard: "Tipkovnica"
+  keyboard_detail: "Pritiskanje tipk in vnašanje besedila"
+  pointer: "Miška in sledilna ploščica"
+  pointer_detail: "Premikanje kazalca, klikanje in drsenje"
+  clipboard: "Odložišče"
+  clipboard_detail: "Programu dovoli branje kopiranega in ponujanje vsebine za lepljenje"
+  remember: "Zapomni si to izbiro"
+  allow: "Dovoli"

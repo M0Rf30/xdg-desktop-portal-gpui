@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Tillat USB-tilgang"
+  title: "Tillate USB-tilgang?"
+  device: "USB-enhet"
+  device_id: "USB-enhet %{id}"
+  serial: "Serienummer %{serial}"
+  subtitle_app_one: "%{app} vil ha tilgang til en USB-enhet."
+  subtitle_app_other: "%{app} vil ha tilgang til USB-enheter."
+  subtitle_one: "Et program vil ha tilgang til en USB-enhet."
+  subtitle_other: "Et program vil ha tilgang til USB-enheter."
+  read_only: "Skrivebeskyttet"
+  read_write: "Lese og skrive"
+  warning: "Programmet får direkte kontroll over enhetene du tillater."
+  deny: "Avslå"
+  allow: "Tillat"

@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Tillad USB-adgang"
+  title: "Vil du tillade USB-adgang?"
+  device: "USB-enhed"
+  device_id: "USB-enhed %{id}"
+  serial: "Serienummer %{serial}"
+  subtitle_app_one: "%{app} vil have adgang til en USB-enhed."
+  subtitle_app_other: "%{app} vil have adgang til USB-enheder."
+  subtitle_one: "Et program vil have adgang til en USB-enhed."
+  subtitle_other: "Et program vil have adgang til USB-enheder."
+  read_only: "Skrivebeskyttet"
+  read_write: "Læse og skrive"
+  warning: "Programmet får direkte kontrol over de enheder, du tillader."
+  deny: "Nægt"
+  allow: "Tillad"

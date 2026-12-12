@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "שיתוף מסך"
+  title: "בחירת מה לשתף"
+  subtitle_app_both: "%{app} מבקש לשתף את המסך או חלון שלך"
+  subtitle_app_window: "%{app} מבקש לשתף חלון"
+  subtitle_app_screen: "%{app} מבקש לשתף את המסך שלך"
+  subtitle_both: "יישום מבקש לשתף את המסך או חלון שלך"
+  subtitle_window: "יישום מבקש לשתף חלון"
+  subtitle_screen: "יישום מבקש לשתף את המסך שלך"
+  screens: "מסכים"
+  windows: "חלונות"
+  no_screen: "אין מסך לשיתוף"
+  no_window: "אין חלון לשיתוף"
+  virtual_title: "צג וירטואלי חדש"
+  virtual_detail: "תצוגה נוספת שרק היישום רואה"
+  remember: "זכור את הבחירה הזאת"
+  share: "שתף"

@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "设置壁纸"
+  title: "设为壁纸"
+  subtitle: "有应用想要更改您的壁纸。"
+  desktop: "桌面"
+  lock_screen: "锁屏"
+  both: "两者"
+  set: "设置"

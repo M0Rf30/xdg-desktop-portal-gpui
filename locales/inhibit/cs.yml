@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Aplikace"
+  default_reason: "Aplikace požádala o zůstání aktivní"
+  shutdown_reason: "Umožňuje aplikacím uložit práci před ukončením relace"

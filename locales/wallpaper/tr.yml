@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Duvar Kağıdı Ayarla"
+  title: "Duvar kağıdı olarak ayarla"
+  subtitle: "Bir uygulama duvar kağıdınızı değiştirmek istiyor."
+  desktop: "Masaüstü"
+  lock_screen: "Kilit ekranı"
+  both: "İkisi de"
+  set: "Ayarla"

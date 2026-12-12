@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Angi bakgrunnsbilde"
+  title: "Angi som bakgrunnsbilde"
+  subtitle: "Et program vil endre bakgrunnsbildet ditt."
+  desktop: "Skrivebord"
+  lock_screen: "Låseskjerm"
+  both: "Begge"
+  set: "Angi"

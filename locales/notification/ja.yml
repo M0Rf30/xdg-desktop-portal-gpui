@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "アプリケーション"
+  reply: "返信"
+  accept: "応答"
+  decline: "拒否"
+  hang_up: "切断"
+  speaker_on: "スピーカーをオン"
+  speaker_off: "スピーカーをオフ"

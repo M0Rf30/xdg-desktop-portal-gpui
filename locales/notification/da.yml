@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Program"
+  reply: "Svar"
+  accept: "Acceptér"
+  decline: "Afvis"
+  hang_up: "Læg på"
+  speaker_on: "Højttaler til"
+  speaker_off: "Højttaler fra"

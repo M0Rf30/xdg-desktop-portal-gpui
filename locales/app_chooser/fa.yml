@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "باز کردن با"
+  title: "انتخاب یک برنامه"
+  title_file: "باز کردن «%{name}» با"
+  subtitle_both: "%{description} · درخواست از %{requester}"
+  subtitle_requester: "درخواست از %{requester}"
+  none_can_open: "هیچ برنامه‌ای نمی‌تواند این را باز کند"
+  no_match: "هیچ برنامه‌ای مطابقت ندارد"
+  search: "جست‌وجوی برنامه‌ها"
+  remember: "همیشه برای این نوع پرونده استفاده شود"
+  open: "باز کردن"

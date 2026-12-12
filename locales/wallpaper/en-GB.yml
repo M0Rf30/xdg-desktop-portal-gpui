@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Set Wallpaper"
+  title: "Set as wallpaper"
+  subtitle: "An app wants to change your wallpaper."
+  desktop: "Desktop"
+  lock_screen: "Lock screen"
+  both: "Both"
+  set: "Set"

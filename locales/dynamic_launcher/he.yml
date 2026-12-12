@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "התקנת משגר"
+  title: "להוסיף את המשגר הזה?"
+  title_webapp: "להתקין את יישום הרשת הזה?"
+  subtitle: "%{app} מבקש להוסיף משגר ליישומים שלך."
+  name: "שם"
+  install: "התקן"

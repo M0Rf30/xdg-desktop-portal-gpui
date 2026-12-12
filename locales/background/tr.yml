@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Arka Plan Etkinliği"
+  title_unnamed: "Bir uygulama arka planda çalışıyor"
+  title: "%{name} arka planda çalışıyor"
+  subtitle: "Açık penceresi yok. Çalışmaya devam etmesine izin verin ya da kapatın."
+  quit: "Uygulamadan çık"
+  allow_once: "Bir kez izin ver"
+  allow_always: "Her zaman izin ver"

@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "वॉलपेपर सेट करें"
+  title: "वॉलपेपर के रूप में सेट करें"
+  subtitle: "कोई ऐप आपका वॉलपेपर बदलना चाहता है।"
+  desktop: "डेस्कटॉप"
+  lock_screen: "लॉक स्क्रीन"
+  both: "दोनों"
+  set: "सेट करें"

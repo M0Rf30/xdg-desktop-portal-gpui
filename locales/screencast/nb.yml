@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Skjermdeling"
+  title: "Velg hva som skal deles"
+  subtitle_app_both: "%{app} vil dele skjermen din eller et vindu"
+  subtitle_app_window: "%{app} vil dele et vindu"
+  subtitle_app_screen: "%{app} vil dele skjermen din"
+  subtitle_both: "Et program vil dele skjermen din eller et vindu"
+  subtitle_window: "Et program vil dele et vindu"
+  subtitle_screen: "Et program vil dele skjermen din"
+  screens: "Skjermer"
+  windows: "Vinduer"
+  no_screen: "Ingen skjerm å dele"
+  no_window: "Ingen vinduer å dele"
+  virtual_title: "Ny virtuell skjerm"
+  virtual_detail: "En ekstra skjerm som bare programmet ser"
+  remember: "Husk dette valget"
+  share: "Del"

@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Hintergrundaktivität"
+  title_unnamed: "Eine Anwendung läuft im Hintergrund"
+  title: "%{name} läuft im Hintergrund"
+  subtitle: "Sie hat keine geöffneten Fenster. Weiterlaufen lassen oder beenden."
+  quit: "Anwendung beenden"
+  allow_once: "Einmal erlauben"
+  allow_always: "Immer erlauben"

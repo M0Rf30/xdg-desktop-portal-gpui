@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Avaa sovelluksella"
+  title: "Valitse sovellus"
+  title_file: "Avaa ”%{name}” sovelluksella"
+  subtitle_both: "%{description} · pyytäjä: %{requester}"
+  subtitle_requester: "Pyytäjä: %{requester}"
+  none_can_open: "Mikään sovellus ei voi avata tätä"
+  no_match: "Mikään sovellus ei täsmää"
+  search: "Etsi sovelluksia"
+  remember: "Käytä aina tämän tyyppisille tiedostoille"
+  open: "Avaa"

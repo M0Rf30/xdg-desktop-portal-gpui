@@ -1,0 +1,41 @@
+_version: 1
+global_shortcuts:
+  window_title: "전체 바로 가기"
+  title: "전체 바로 가기 설정"
+  title_app: "%{app}의 전체 바로 가기 설정"
+  title_configure: "전체 바로 가기"
+  title_configure_app: "%{app}의 전체 바로 가기"
+  subtitle: "앱이 포그라운드에 없을 때도 각 동작을 실행할 키를 선택하세요."
+  hint: "입력란을 클릭하고 키를 누르세요. Backspace는 지우기, Esc는 중단입니다."
+  not_set: "설정 안 됨"
+  press_keys: "키를 누르세요…"
+  clash: "“%{other}”와(과) 같은 키"
+  needs_modifier: "이 키에 Ctrl, Alt 또는 Super를 추가하세요"
+  missing_include: "niri가 아직 바로 가기 파일을 불러오지 않으므로 이 키들은 작동하지 않습니다. niri 설정 파일 끝에 다음 줄을 추가하세요:"
+  unusual_path: "%{compositor}에서 %{path}을(를) 실행하도록 지정할 수 없습니다. 이름에 공백이나 특수 문자가 있어 이 키들은 작동하지 않습니다. 포털을 영문자, 숫자, . _ - / 만으로 이루어진 경로에 설치하세요."
+  copy: "복사"
+  copied: "복사함"
+  cancel: "취소"
+  bind: "설정"
+  save: "저장"
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Shift
+    super: Super
+    return: Enter
+    backspace: Backspace
+    delete: Delete
+    escape: Esc
+    tab: Tab
+    space: 스페이스
+    up: "↑"
+    down: "↓"
+    left: "←"
+    right: "→"
+    home: Home
+    end: End
+    page_up: Page Up
+    page_down: Page Down
+    insert: Insert
+    print: Print Screen

@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Uygulama"
+  reply: "Yanıtla"
+  accept: "Kabul Et"
+  decline: "Reddet"
+  hang_up: "Kapat"
+  speaker_on: "Hoparlör açık"
+  speaker_off: "Hoparlör kapalı"

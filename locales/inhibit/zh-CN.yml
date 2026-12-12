@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "应用程序"
+  default_reason: "有应用请求保持活动状态"
+  shutdown_reason: "让应用在会话结束前保存其工作"

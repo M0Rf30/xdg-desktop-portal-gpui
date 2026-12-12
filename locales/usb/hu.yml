@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "USB-hozzáférés engedélyezése"
+  title: "Engedélyezi az USB-hozzáférést?"
+  device: "USB-eszköz"
+  device_id: "USB-eszköz: %{id}"
+  serial: "Sorozatszám: %{serial}"
+  subtitle_app_one: "%{app} hozzá szeretne férni egy USB-eszközhöz."
+  subtitle_app_other: "%{app} hozzá szeretne férni USB-eszközökhöz."
+  subtitle_one: "Egy alkalmazás hozzá szeretne férni egy USB-eszközhöz."
+  subtitle_other: "Egy alkalmazás hozzá szeretne férni USB-eszközökhöz."
+  read_only: "Csak olvasás"
+  read_write: "Olvasás és írás"
+  warning: "Az alkalmazás közvetlen vezérlést kap az Ön által engedélyezett eszközök felett."
+  deny: "Megtagadás"
+  allow: "Engedélyezés"

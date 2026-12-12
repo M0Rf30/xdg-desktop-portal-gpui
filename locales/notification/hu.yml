@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Alkalmazás"
+  reply: "Válasz"
+  accept: "Elfogadás"
+  decline: "Elutasítás"
+  hang_up: "Hívás befejezése"
+  speaker_on: "Hangszóró bekapcsolva"
+  speaker_off: "Hangszóró kikapcsolva"

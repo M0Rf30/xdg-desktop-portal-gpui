@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Activitate în fundal"
+  title_unnamed: "O aplicație rulează în fundal"
+  title: "%{name} rulează în fundal"
+  subtitle: "Nu are nicio fereastră deschisă. Lăsați-o să ruleze sau închideți-o."
+  quit: "Închide aplicația"
+  allow_once: "Permite o dată"
+  allow_always: "Permite întotdeauna"

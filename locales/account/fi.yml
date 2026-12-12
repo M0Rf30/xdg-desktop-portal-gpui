@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Jaa käyttäjätiedot"
+  title: "Jaetaanko tietosi?"
+  title_app: "Jaetaanko tietosi sovellukselle %{app}?"
+  name: "Nimi"
+  name_placeholder: "Nimesi"
+  username: "Käyttäjätunnus"
+  share_picture: "Jaa kuvani"
+  dont_share: "Älä jaa"
+  share: "Jaa"

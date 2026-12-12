@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Compartició de pantalla"
+  title: "Trieu què voleu compartir"
+  subtitle_app_both: "%{app} vol compartir la vostra pantalla o una finestra"
+  subtitle_app_window: "%{app} vol compartir una finestra"
+  subtitle_app_screen: "%{app} vol compartir la vostra pantalla"
+  subtitle_both: "Una aplicació vol compartir la vostra pantalla o una finestra"
+  subtitle_window: "Una aplicació vol compartir una finestra"
+  subtitle_screen: "Una aplicació vol compartir la vostra pantalla"
+  screens: "Pantalles"
+  windows: "Finestres"
+  no_screen: "No hi ha cap pantalla per compartir"
+  no_window: "No hi ha cap finestra per compartir"
+  virtual_title: "Pantalla virtual nova"
+  virtual_detail: "Una pantalla addicional que només veu l'aplicació"
+  remember: "Recorda aquesta elecció"
+  share: "Comparteix"

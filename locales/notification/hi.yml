@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "अनुप्रयोग"
+  reply: "उत्तर दें"
+  accept: "स्वीकार करें"
+  decline: "अस्वीकार करें"
+  hang_up: "कॉल काटें"
+  speaker_on: "स्पीकर चालू"
+  speaker_off: "स्पीकर बंद"

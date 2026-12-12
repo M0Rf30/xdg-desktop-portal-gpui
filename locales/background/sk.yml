@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Aktivita na pozadí"
+  title_unnamed: "Aplikácia beží na pozadí"
+  title: "Aplikácia %{name} beží na pozadí"
+  subtitle: "Nemá otvorené žiadne okná. Nechajte ju bežať, alebo ju ukončite."
+  quit: "Ukončiť aplikáciu"
+  allow_once: "Povoliť raz"
+  allow_always: "Vždy povoliť"

@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "النشاط في الخلفية"
+  title_unnamed: "تطبيق يعمل في الخلفية"
+  title: "%{name} يعمل في الخلفية"
+  subtitle: "ليست لديه نوافذ مفتوحة. اتركه يواصل العمل أو أغلقه."
+  quit: "أغلق التطبيق"
+  allow_once: "السماح مرة واحدة"
+  allow_always: "السماح دائمًا"

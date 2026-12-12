@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Надання даних користувача"
+  title: "Поділитися вашими даними?"
+  title_app: "Поділитися вашими даними із %{app}?"
+  name: "Ім’я"
+  name_placeholder: "Ваше ім’я"
+  username: "Ім’я користувача"
+  share_picture: "Поділитися моїм зображенням"
+  dont_share: "Не ділитися"
+  share: "Поділитися"

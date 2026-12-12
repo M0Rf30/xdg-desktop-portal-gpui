@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Aplikasi"
+  default_reason: "Sebuah aplikasi meminta tetap aktif"
+  shutdown_reason: "Memungkinkan aplikasi menyimpan pekerjaannya sebelum sesi berakhir"

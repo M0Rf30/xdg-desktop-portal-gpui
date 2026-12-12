@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "安装启动器"
+  title: "添加此启动器？"
+  title_webapp: "安装此网页应用？"
+  subtitle: "%{app} 想要将启动器添加到您的应用程序中。"
+  name: "名称"
+  install: "安装"

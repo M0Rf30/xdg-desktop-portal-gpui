@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Deschide cu"
+  title: "Alegeți o aplicație"
+  title_file: "Deschide „%{name}” cu"
+  subtitle_both: "%{description} · solicitat de %{requester}"
+  subtitle_requester: "Solicitat de %{requester}"
+  none_can_open: "Nicio aplicație nu poate deschide acest fișier"
+  no_match: "Nicio aplicație nu se potrivește"
+  search: "Caută aplicații"
+  remember: "Folosește întotdeauna pentru acest tip de fișier"
+  open: "Deschide"

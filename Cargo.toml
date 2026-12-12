@@ -50,6 +50,8 @@ uuid = { version = "1", features = ["v5"] }
 
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }
+# `try_load_locales`, to read locales/*.yml in the tests the way the `i18n!` macro does.
+rust-i18n = { version = "4.2.4", features = ["load-path"] }
 
 # Optional gpui dependency patches (see https://github.com/zed-industries/gpui#optional-dependency-patches).
 [patch.crates-io]

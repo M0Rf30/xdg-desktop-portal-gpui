@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "ფონის დაყენება"
+  title: "ფონად დაყენება"
+  subtitle: "აპლიკაცია ითხოვს თქვენი ფონის შეცვლას."
+  desktop: "სამუშაო მაგიდა"
+  lock_screen: "ჩაკეტვის ეკრანი"
+  both: "ორივე"
+  set: "დაყენება"

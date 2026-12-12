@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Starter installeren"
+  title: "Deze starter toevoegen?"
+  title_webapp: "Deze webtoepassing installeren?"
+  subtitle: "%{app} wil een starter aan je toepassingen toevoegen."
+  name: "Naam"
+  install: "Installeren"

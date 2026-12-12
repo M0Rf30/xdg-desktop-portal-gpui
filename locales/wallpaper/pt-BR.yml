@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Definir plano de fundo"
+  title: "Definir como plano de fundo"
+  subtitle: "Um aplicativo quer alterar seu plano de fundo."
+  desktop: "Área de trabalho"
+  lock_screen: "Tela de bloqueio"
+  both: "Ambos"
+  set: "Definir"

@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Позволяване на достъп до USB"
+  title: "Да се позволи ли достъп до USB?"
+  device: "USB устройство"
+  device_id: "USB устройство %{id}"
+  serial: "Сериен номер %{serial}"
+  subtitle_app_one: "%{app} иска достъп до USB устройство."
+  subtitle_app_other: "%{app} иска достъп до USB устройства."
+  subtitle_one: "Програма иска достъп до USB устройство."
+  subtitle_other: "Програма иска достъп до USB устройства."
+  read_only: "Само за четене"
+  read_write: "Четене и запис"
+  warning: "Програмата получава пряк контрол върху устройствата, които позволите."
+  deny: "Забраняване"
+  allow: "Позволяване"

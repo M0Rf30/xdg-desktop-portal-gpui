@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "后台活动"
+  title_unnamed: "有应用正在后台运行"
+  title: "%{name} 正在后台运行"
+  subtitle: "它没有打开的窗口。您可以让它继续运行，或者退出它。"
+  quit: "退出应用"
+  allow_once: "允许一次"
+  allow_always: "始终允许"

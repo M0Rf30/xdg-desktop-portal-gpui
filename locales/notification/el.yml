@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Εφαρμογή"
+  reply: "Απάντηση"
+  accept: "Αποδοχή"
+  decline: "Απόρριψη"
+  hang_up: "Τερματισμός κλήσης"
+  speaker_on: "Ηχείο ενεργό"
+  speaker_off: "Ηχείο ανενεργό"

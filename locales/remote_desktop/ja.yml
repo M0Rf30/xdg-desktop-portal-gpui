@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "リモート操作"
+  title: "リモート操作を許可しますか？"
+  subtitle_app_screen: "%{app} がこのコンピューターを操作し、画面またはウィンドウを共有しようとしています"
+  subtitle_app: "%{app} がこのコンピューターを操作しようとしています"
+  subtitle_screen: "アプリがこのコンピューターを操作し、画面またはウィンドウを共有しようとしています"
+  subtitle: "アプリがこのコンピューターを操作しようとしています"
+  keyboard: "キーボード"
+  keyboard_detail: "キーを押してテキストを入力します"
+  pointer: "マウスとタッチパッド"
+  pointer_detail: "ポインターの移動、クリック、スクロールを行います"
+  clipboard: "クリップボード"
+  clipboard_detail: "コピーした内容の読み取りと、貼り付け用の内容の提供をアプリに許可します"
+  remember: "この選択を記憶する"
+  allow: "許可"

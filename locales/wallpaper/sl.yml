@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Nastavi ozadje"
+  title: "Nastavi kot ozadje"
+  subtitle: "Program želi spremeniti vaše ozadje."
+  desktop: "Namizje"
+  lock_screen: "Zaklenjen zaslon"
+  both: "Oboje"
+  set: "Nastavi"

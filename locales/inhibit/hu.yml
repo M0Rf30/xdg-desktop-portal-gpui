@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Alkalmazás"
+  default_reason: "Egy alkalmazás kérte, hogy aktív maradjon"
+  shutdown_reason: "Lehetővé teszi az alkalmazásoknak a munkájuk mentését a munkamenet vége előtt"

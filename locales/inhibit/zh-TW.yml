@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "應用程式"
+  default_reason: "有應用程式要求保持作用中"
+  shutdown_reason: "讓應用程式在工作階段結束前儲存其工作"

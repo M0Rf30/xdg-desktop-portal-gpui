@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Achtergrondactiviteit"
+  title_unnamed: "Een toepassing draait op de achtergrond"
+  title: "%{name} draait op de achtergrond"
+  subtitle: "Er zijn geen vensters geopend. Laat de toepassing doorlopen of sluit haar af."
+  quit: "Toepassing afsluiten"
+  allow_once: "Eenmalig toestaan"
+  allow_always: "Altijd toestaan"

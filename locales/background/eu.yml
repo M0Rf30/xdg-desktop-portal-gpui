@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Atzeko planoko jarduera"
+  title_unnamed: "Aplikazio bat atzeko planoan exekutatzen ari da"
+  title: "%{name} atzeko planoan exekutatzen ari da"
+  subtitle: "Ez du lehiorik irekita. Utzi exekutatzen jarraitzen edo irten."
+  quit: "Irten aplikaziotik"
+  allow_once: "Baimendu behin"
+  allow_always: "Baimendu beti"

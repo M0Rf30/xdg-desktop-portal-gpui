@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "사용자 정보 공유"
+  title: "내 정보를 공유할까요?"
+  title_app: "%{app}와(과) 내 정보를 공유할까요?"
+  name: "이름"
+  name_placeholder: "내 이름"
+  username: "사용자 이름"
+  share_picture: "내 사진 공유"
+  dont_share: "공유 안 함"
+  share: "공유"

@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Partajarea informațiilor utilizatorului"
+  title: "Partajați datele dvs.?"
+  title_app: "Partajați datele dvs. cu %{app}?"
+  name: "Nume"
+  name_placeholder: "Numele dvs."
+  username: "Nume de utilizator"
+  share_picture: "Partajează imaginea mea"
+  dont_share: "Nu partaja"
+  share: "Partajează"

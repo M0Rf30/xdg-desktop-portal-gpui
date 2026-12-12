@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "Baimendu USB sarbidea"
+  title: "USB sarbidea baimendu nahi duzu?"
+  device: "USB gailua"
+  device_id: "%{id} USB gailua"
+  serial: "Serie-zenbakia: %{serial}"
+  subtitle_app_one: "%{app} aplikazioak USB gailu bat atzitu nahi du."
+  subtitle_app_other: "%{app} aplikazioak USB gailuak atzitu nahi ditu."
+  subtitle_one: "Aplikazio batek USB gailu bat atzitu nahi du."
+  subtitle_other: "Aplikazio batek USB gailuak atzitu nahi ditu."
+  read_only: "Irakurtzeko soilik"
+  read_write: "Irakurri eta idatzi"
+  warning: "Aplikazioak baimentzen dituzun gailuen kontrol zuzena lortzen du."
+  deny: "Ukatu"
+  allow: "Baimendu"

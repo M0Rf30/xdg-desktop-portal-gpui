@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "الفتح بواسطة"
+  title: "اختر تطبيقًا"
+  title_file: "فتح «%{name}» بواسطة"
+  subtitle_both: "%{description} · بطلب من %{requester}"
+  subtitle_requester: "بطلب من %{requester}"
+  none_can_open: "لا يوجد تطبيق يستطيع فتح هذا"
+  no_match: "لا يوجد تطبيق مطابق"
+  search: "ابحث في التطبيقات"
+  remember: "استخدمه دائمًا مع هذا النوع من الملفات"
+  open: "افتح"

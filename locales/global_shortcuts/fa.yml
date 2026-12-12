@@ -1,0 +1,41 @@
+_version: 1
+global_shortcuts:
+  window_title: "میان‌برهای سراسری"
+  title: "تنظیم میان‌برهای سراسری"
+  title_app: "تنظیم میان‌برهای سراسری برای %{app}"
+  title_configure: "میان‌برهای سراسری"
+  title_configure_app: "میان‌برهای سراسری %{app}"
+  subtitle: "کلیدهایی را انتخاب کنید که هر کنش را راه می‌اندازند، حتی وقتی برنامه در پیش‌زمینه نیست."
+  hint: "روی یک فیلد کلیک کنید و کلیدها را بزنید. Backspace آن را پاک می‌کند و Esc متوقف می‌کند."
+  not_set: "تنظیم نشده"
+  press_keys: "کلیدها را بزنید…"
+  clash: "کلیدهای یکسان با «%{other}»"
+  needs_modifier: "به این کلید Ctrl، Alt یا Super بیفزایید"
+  missing_include: "niri هنوز پروندهٔ میان‌برها را بار نمی‌کند، پس این کلیدها کار نخواهند کرد. این خط را در انتهای پیکربندی niri بیفزایید:"
+  unusual_path: "نمی‌توان به %{compositor} گفت %{path} را اجرا کند، چون نامش فاصله یا نویسه‌های ویژه دارد، پس این کلیدها کار نخواهند کرد. درگاه را در مسیری نصب کنید که فقط از حروف، ارقام و . _ - / تشکیل شده باشد."
+  copy: "رونوشت"
+  copied: "رونوشت شد"
+  cancel: "لغو"
+  bind: "تنظیم"
+  save: "ذخیره"
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Shift
+    super: Super
+    return: Enter
+    backspace: Backspace
+    delete: Delete
+    escape: Esc
+    tab: Tab
+    space: Space
+    up: "↑"
+    down: "↓"
+    left: "←"
+    right: "→"
+    home: Home
+    end: End
+    page_up: Page Up
+    page_down: Page Down
+    insert: Insert
+    print: Print Screen

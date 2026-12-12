@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "برنامه"
+  default_reason: "یک برنامه خواست فعال بماند"
+  shutdown_reason: "به برنامه‌ها اجازه می‌دهد پیش از پایان نشست کارشان را ذخیره کنند"

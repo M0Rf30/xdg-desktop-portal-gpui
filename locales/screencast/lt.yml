@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Ekrano bendrinimas"
+  title: "Pasirinkite, ką bendrinti"
+  subtitle_app_both: "„%{app}“ nori bendrinti jūsų ekraną ar langą"
+  subtitle_app_window: "„%{app}“ nori bendrinti langą"
+  subtitle_app_screen: "„%{app}“ nori bendrinti jūsų ekraną"
+  subtitle_both: "Programa nori bendrinti jūsų ekraną ar langą"
+  subtitle_window: "Programa nori bendrinti langą"
+  subtitle_screen: "Programa nori bendrinti jūsų ekraną"
+  screens: "Ekranai"
+  windows: "Langai"
+  no_screen: "Nėra ekrano bendrinimui"
+  no_window: "Nėra lango bendrinimui"
+  virtual_title: "Naujas virtualus monitorius"
+  virtual_detail: "Papildomas ekranas, kurį mato tik programa"
+  remember: "Prisiminti šį pasirinkimą"
+  share: "Bendrinti"

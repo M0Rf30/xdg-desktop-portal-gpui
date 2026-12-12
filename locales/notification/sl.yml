@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Program"
+  reply: "Odgovori"
+  accept: "Sprejmi"
+  decline: "Zavrni"
+  hang_up: "Prekini"
+  speaker_on: "Zvočnik vklopljen"
+  speaker_off: "Zvočnik izklopljen"

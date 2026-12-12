@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "स्क्रीन साझाकरण"
+  title: "चुनें कि क्या साझा करना है"
+  subtitle_app_both: "%{app} आपकी स्क्रीन या कोई विंडो साझा करना चाहता है"
+  subtitle_app_window: "%{app} एक विंडो साझा करना चाहता है"
+  subtitle_app_screen: "%{app} आपकी स्क्रीन साझा करना चाहता है"
+  subtitle_both: "कोई ऐप आपकी स्क्रीन या कोई विंडो साझा करना चाहता है"
+  subtitle_window: "कोई ऐप एक विंडो साझा करना चाहता है"
+  subtitle_screen: "कोई ऐप आपकी स्क्रीन साझा करना चाहता है"
+  screens: "स्क्रीन"
+  windows: "विंडो"
+  no_screen: "साझा करने के लिए कोई स्क्रीन नहीं"
+  no_window: "साझा करने के लिए कोई विंडो नहीं"
+  virtual_title: "नया वर्चुअल मॉनिटर"
+  virtual_detail: "एक अतिरिक्त डिस्प्ले जो केवल ऐप को दिखता है"
+  remember: "यह चुनाव याद रखें"
+  share: "साझा करें"

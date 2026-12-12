@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Toepassing"
+  reply: "Beantwoorden"
+  accept: "Accepteren"
+  decline: "Weigeren"
+  hang_up: "Ophangen"
+  speaker_on: "Luidspreker aan"
+  speaker_off: "Luidspreker uit"

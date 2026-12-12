@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Indító telepítése"
+  title: "Hozzáadja ezt az indítót?"
+  title_webapp: "Telepíti ezt a webalkalmazást?"
+  subtitle: "%{app} indítót szeretne hozzáadni az alkalmazásaihoz."
+  name: "Név"
+  install: "Telepítés"

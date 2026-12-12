@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "ユーザー情報を共有"
+  title: "情報を共有しますか？"
+  title_app: "%{app} と情報を共有しますか？"
+  name: "名前"
+  name_placeholder: "あなたの名前"
+  username: "ユーザー名"
+  share_picture: "自分の写真を共有する"
+  dont_share: "共有しない"
+  share: "共有"

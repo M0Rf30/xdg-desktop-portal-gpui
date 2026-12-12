@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Program"
+  default_reason: "Et program bad om at forblive aktivt"
+  shutdown_reason: "Lader programmer gemme deres arbejde, før sessionen afsluttes"

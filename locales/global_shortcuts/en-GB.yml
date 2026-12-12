@@ -1,0 +1,41 @@
+_version: 1
+global_shortcuts:
+  window_title: Global Shortcuts
+  title: Set up global shortcuts
+  title_app: "Set up global shortcuts for %{app}"
+  title_configure: Global shortcuts
+  title_configure_app: "Global shortcuts of %{app}"
+  subtitle: Choose the keys that trigger each action, even when the app is not in the foreground.
+  hint: Click a field and press the keys. Backspace clears it, Escape stops.
+  not_set: Not set
+  press_keys: Press the keys…
+  clash: "Same keys as “%{other}”"
+  needs_modifier: Add Ctrl, Alt or Super to this key
+  missing_include: "niri does not load the shortcuts file yet, so these keys will not work. Add this line at the end of your niri config:"
+  unusual_path: "%{compositor} cannot be told to run %{path}, because its name has spaces or special characters, so these keys will not work. Install the portal in a path made of letters, digits and . _ - / only."
+  copy: Copy
+  copied: Copied
+  cancel: Cancel
+  bind: Bind
+  save: Save
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Shift
+    super: Super
+    return: Enter
+    backspace: Backspace
+    delete: Delete
+    escape: Esc
+    tab: Tab
+    space: Space
+    up: Up
+    down: Down
+    left: Left
+    right: Right
+    home: Home
+    end: End
+    page_up: Page Up
+    page_down: Page Down
+    insert: Insert
+    print: Print Screen

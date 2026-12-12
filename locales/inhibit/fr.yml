@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Application"
+  default_reason: "Une application a demandé à rester active"
+  shutdown_reason: "Permet aux applications d’enregistrer leur travail avant la fin de la session"

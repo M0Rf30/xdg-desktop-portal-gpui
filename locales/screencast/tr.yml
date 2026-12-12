@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Ekran Paylaşımı"
+  title: "Paylaşılacak Öğeyi Seçin"
+  subtitle_app_both: "%{app}, ekranınızı veya bir pencereyi paylaşmak istiyor"
+  subtitle_app_window: "%{app}, bir pencereyi paylaşmak istiyor"
+  subtitle_app_screen: "%{app}, ekranınızı paylaşmak istiyor"
+  subtitle_both: "Bir uygulama ekranınızı veya bir pencereyi paylaşmak istiyor"
+  subtitle_window: "Bir uygulama bir pencereyi paylaşmak istiyor"
+  subtitle_screen: "Bir uygulama ekranınızı paylaşmak istiyor"
+  screens: "Ekranlar"
+  windows: "Pencereler"
+  no_screen: "Paylaşılacak ekran yok"
+  no_window: "Paylaşılacak pencere yok"
+  virtual_title: "Yeni sanal monitör"
+  virtual_detail: "Yalnızca uygulamanın gördüğü ek bir ekran"
+  remember: "Bu seçimi anımsa"
+  share: "Paylaş"

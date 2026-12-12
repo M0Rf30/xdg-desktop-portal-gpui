@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Kopīgot lietotāja informāciju"
+  title: "Kopīgot jūsu datus?"
+  title_app: "Kopīgot jūsu datus ar „%{app}“?"
+  name: "Vārds"
+  name_placeholder: "Jūsu vārds"
+  username: "Lietotājvārds"
+  share_picture: "Kopīgot manu attēlu"
+  dont_share: "Nekopīgot"
+  share: "Kopīgot"

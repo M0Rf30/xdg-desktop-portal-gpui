@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Zdalne sterowanie"
+  title: "Zezwolić na zdalne sterowanie?"
+  subtitle_app_screen: "%{app} chce sterować tym komputerem i udostępnić ekran lub okno"
+  subtitle_app: "%{app} chce sterować tym komputerem"
+  subtitle_screen: "Aplikacja chce sterować tym komputerem i udostępnić ekran lub okno"
+  subtitle: "Aplikacja chce sterować tym komputerem"
+  keyboard: "Klawiatura"
+  keyboard_detail: "Naciskanie klawiszy i wpisywanie tekstu"
+  pointer: "Mysz i touchpad"
+  pointer_detail: "Poruszanie wskaźnikiem, klikanie i przewijanie"
+  clipboard: "Schowek"
+  clipboard_detail: "Pozwól aplikacji odczytywać skopiowane dane i oferować zawartość do wklejenia"
+  remember: "Zapamiętaj ten wybór"
+  allow: "Zezwól"

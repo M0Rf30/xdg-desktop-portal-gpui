@@ -1,0 +1,5 @@
+_version: 1
+inhibit:
+  application: "Aplicación"
+  default_reason: "Una aplicación ha pedido permanecer activa"
+  shutdown_reason: "Permite a las aplicaciones guardar su trabajo antes de que termine la sesión"

@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Įdiegti paleidiklį"
+  title: "Pridėti šį paleidiklį?"
+  title_webapp: "Įdiegti šią saityno programą?"
+  subtitle: "„%{app}“ nori pridėti paleidiklį prie jūsų programų."
+  name: "Pavadinimas"
+  install: "Įdiegti"

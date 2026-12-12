@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "लॉन्चर स्थापित करें"
+  title: "यह लॉन्चर जोड़ें?"
+  title_webapp: "यह वेब ऐप स्थापित करें?"
+  subtitle: "%{app} आपके अनुप्रयोगों में एक लॉन्चर जोड़ना चाहता है।"
+  name: "नाम"
+  install: "स्थापित करें"

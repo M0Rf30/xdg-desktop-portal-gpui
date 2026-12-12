@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Installera startare"
+  title: "Lägga till den här startaren?"
+  title_webapp: "Installera den här webbappen?"
+  subtitle: "%{app} vill lägga till en startare bland dina program."
+  name: "Namn"
+  install: "Installera"

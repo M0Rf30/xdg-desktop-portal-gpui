@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "Atur Gambar Latar"
+  title: "Atur sebagai gambar latar"
+  subtitle: "Sebuah aplikasi ingin mengubah gambar latar Anda."
+  desktop: "Destop"
+  lock_screen: "Layar kunci"
+  both: "Keduanya"
+  set: "Atur"

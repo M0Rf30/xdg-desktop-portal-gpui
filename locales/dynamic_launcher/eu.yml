@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Instalatu abiarazlea"
+  title: "Abiarazle hau gehitu nahi duzu?"
+  title_webapp: "Web aplikazio hau instalatu nahi duzu?"
+  subtitle: "%{app} aplikazioak abiarazle bat gehitu nahi du zure aplikazioetan."
+  name: "Izena"
+  install: "Instalatu"

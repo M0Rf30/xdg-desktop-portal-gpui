@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Partejar las informacions de l’utilizaire"
+  title: "Partejar vòstras donadas ?"
+  title_app: "Partejar vòstras donadas amb %{app} ?"
+  name: "Nom"
+  name_placeholder: "Vòstre nom"
+  username: "Nom d’utilizaire"
+  share_picture: "Partejar mon imatge"
+  dont_share: "Partejar pas"
+  share: "Partejar"

@@ -1,0 +1,9 @@
+_version: 1
+wallpaper:
+  window_title: "배경 화면 설정"
+  title: "배경 화면으로 설정"
+  subtitle: "앱에서 배경 화면을 변경하려고 합니다."
+  desktop: "바탕 화면"
+  lock_screen: "잠금 화면"
+  both: "둘 다"
+  set: "설정"

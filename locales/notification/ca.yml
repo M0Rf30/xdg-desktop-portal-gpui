@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Aplicació"
+  reply: "Respon"
+  accept: "Accepta"
+  decline: "Rebutja"
+  hang_up: "Penja"
+  speaker_on: "Altaveu activat"
+  speaker_off: "Altaveu desactivat"

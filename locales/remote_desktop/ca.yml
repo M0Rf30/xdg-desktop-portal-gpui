@@ -1,0 +1,16 @@
+_version: 1
+remote_desktop:
+  window_title: "Control remot"
+  title: "Voleu permetre el control remot?"
+  subtitle_app_screen: "%{app} vol controlar aquest ordinador i compartir la vostra pantalla o una finestra"
+  subtitle_app: "%{app} vol controlar aquest ordinador"
+  subtitle_screen: "Una aplicació vol controlar aquest ordinador i compartir la vostra pantalla o una finestra"
+  subtitle: "Una aplicació vol controlar aquest ordinador"
+  keyboard: "Teclat"
+  keyboard_detail: "Prémer tecles i escriure text"
+  pointer: "Ratolí i ratolí tàctil"
+  pointer_detail: "Moure el punter, fer clic i desplaçar-se"
+  clipboard: "Porta-retalls"
+  clipboard_detail: "Permet que l'aplicació llegeixi el que copieu i ofereixi contingut per enganxar"
+  remember: "Recorda aquesta elecció"
+  allow: "Permet"

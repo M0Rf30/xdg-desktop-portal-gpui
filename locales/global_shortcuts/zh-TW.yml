@@ -1,0 +1,41 @@
+_version: 1
+global_shortcuts:
+  window_title: "全域快捷鍵"
+  title: "設定全域快捷鍵"
+  title_app: "設定 %{app} 的全域快捷鍵"
+  title_configure: "全域快捷鍵"
+  title_configure_app: "%{app} 的全域快捷鍵"
+  subtitle: "選擇觸發各項動作的按鍵，即使應用程式不在前景也有效。"
+  hint: "按一下欄位並按下按鍵。Backspace 清除，Esc 停止。"
+  not_set: "未設定"
+  press_keys: "請按下按鍵…"
+  clash: "與「%{other}」的按鍵相同"
+  needs_modifier: "請在這個按鍵加上 Ctrl、Alt 或 Super"
+  missing_include: "niri 尚未載入快捷鍵檔案，因此這些按鍵不會生效。請在 niri 設定檔的結尾加入以下這行："
+  unusual_path: "無法讓 %{compositor} 執行 %{path}，因為其名稱含有空格或特殊字元，所以這些按鍵不會生效。請將入口網站安裝在僅由字母、數字及 . _ - / 組成的路徑中。"
+  copy: "複製"
+  copied: "已複製"
+  cancel: "取消"
+  bind: "設定"
+  save: "儲存"
+  keys:
+    ctrl: Ctrl
+    alt: Alt
+    shift: Shift
+    super: Super
+    return: Enter
+    backspace: Backspace
+    delete: Delete
+    escape: Esc
+    tab: Tab
+    space: 空白鍵
+    up: "↑"
+    down: "↓"
+    left: "←"
+    right: "→"
+    home: Home
+    end: End
+    page_up: Page Up
+    page_down: Page Down
+    insert: Insert
+    print: Print Screen

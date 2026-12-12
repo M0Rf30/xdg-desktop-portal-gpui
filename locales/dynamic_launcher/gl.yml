@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Instalar o iniciador"
+  title: "Engadir este iniciador?"
+  title_webapp: "Instalar esta aplicación web?"
+  subtitle: "%{app} quere engadir un iniciador ás súas aplicacións."
+  name: "Nome"
+  install: "Instalar"

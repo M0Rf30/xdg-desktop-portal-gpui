@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "Aplicacion"
+  reply: "Respondre"
+  accept: "Acceptar"
+  decline: "Refusar"
+  hang_up: "Penjar"
+  speaker_on: "Nautparlaire activat"
+  speaker_off: "Nautparlaire desactivat"

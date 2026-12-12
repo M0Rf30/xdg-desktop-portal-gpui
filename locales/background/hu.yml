@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Háttértevékenység"
+  title_unnamed: "Egy alkalmazás a háttérben fut"
+  title: "%{name} a háttérben fut"
+  subtitle: "Nincs megnyitott ablaka. Hagyja futni, vagy lépjen ki belőle."
+  quit: "Alkalmazás bezárása"
+  allow_once: "Engedélyezés egyszer"
+  allow_always: "Mindig engedélyezés"

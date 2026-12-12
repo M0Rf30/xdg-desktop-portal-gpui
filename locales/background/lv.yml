@@ -1,0 +1,9 @@
+_version: 1
+background:
+  window_title: "Darbība fonā"
+  title_unnamed: "Lietotne darbojas fonā"
+  title: "%{name} darbojas fonā"
+  subtitle: "Tai nav atvērtu logu. Ļaujiet tai darboties tālāk vai aizveriet to."
+  quit: "Aizvērt lietotni"
+  allow_once: "Atļaut vienreiz"
+  allow_always: "Vienmēr atļaut"

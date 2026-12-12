@@ -1,0 +1,12 @@
+_version: 1
+app_chooser:
+  window_title: "Odpri z"
+  title: "Izberite program"
+  title_file: "Odpri „%{name}“ z"
+  subtitle_both: "%{description} · zahteva: %{requester}"
+  subtitle_requester: "Zahteva: %{requester}"
+  none_can_open: "Nobeden program tega ne more odpreti"
+  no_match: "Noben program ne ustreza"
+  search: "Iskanje programov"
+  remember: "Vedno uporabi za to vrsto datotek"
+  open: "Odpri"

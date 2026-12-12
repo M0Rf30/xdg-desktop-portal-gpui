@@ -1,0 +1,11 @@
+_version: 1
+account:
+  window_title: "Gebruikersgegevens delen"
+  title: "Je gegevens delen?"
+  title_app: "Je gegevens delen met %{app}?"
+  name: "Naam"
+  name_placeholder: "Je naam"
+  username: "Gebruikersnaam"
+  share_picture: "Mijn afbeelding delen"
+  dont_share: "Niet delen"
+  share: "Delen"

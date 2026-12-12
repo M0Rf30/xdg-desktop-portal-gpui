@@ -1,0 +1,18 @@
+_version: 1
+screencast:
+  window_title: "Ekrāna kopīgošana"
+  title: "Izvēlieties, ko kopīgot"
+  subtitle_app_both: "%{app} vēlas kopīgot jūsu ekrānu vai logu"
+  subtitle_app_window: "%{app} vēlas kopīgot logu"
+  subtitle_app_screen: "%{app} vēlas kopīgot jūsu ekrānu"
+  subtitle_both: "Lietotne vēlas kopīgot jūsu ekrānu vai logu"
+  subtitle_window: "Lietotne vēlas kopīgot logu"
+  subtitle_screen: "Lietotne vēlas kopīgot jūsu ekrānu"
+  screens: "Ekrāni"
+  windows: "Logi"
+  no_screen: "Nav ekrāna, ko kopīgot"
+  no_window: "Nav loga, ko kopīgot"
+  virtual_title: "Jauns virtuālais monitors"
+  virtual_detail: "Papildu displejs, ko redz tikai lietotne"
+  remember: "Atcerēties šo izvēli"
+  share: "Kopīgot"

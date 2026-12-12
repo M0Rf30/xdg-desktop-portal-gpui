@@ -1,0 +1,9 @@
+_version: 1
+notification:
+  application: "تطبيق"
+  reply: "ردّ"
+  accept: "اقبل"
+  decline: "ارفض"
+  hang_up: "أنهِ المكالمة"
+  speaker_on: "تشغيل مكبّر الصوت"
+  speaker_off: "إيقاف مكبّر الصوت"

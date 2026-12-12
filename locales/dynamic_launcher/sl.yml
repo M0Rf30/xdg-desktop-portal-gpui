@@ -1,0 +1,8 @@
+_version: 1
+dynamic_launcher:
+  window_title: "Namesti zaganjalnik"
+  title: "Dodati ta zaganjalnik?"
+  title_webapp: "Namestiti ta spletni program?"
+  subtitle: "Program %{app} želi dodati zaganjalnik med vaše programe."
+  name: "Ime"
+  install: "Namesti"

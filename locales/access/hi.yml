@@ -1,0 +1,5 @@
+_version: 1
+access:
+  window_title: "पहुँच की अनुमति दें"
+  allow: "अनुमति दें"
+  deny: "अस्वीकार करें"

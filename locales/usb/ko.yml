@@ -1,0 +1,16 @@
+_version: 1
+usb:
+  window_title: "USB 접근 허용"
+  title: "USB 접근을 허용할까요?"
+  device: "USB 장치"
+  device_id: "USB 장치 %{id}"
+  serial: "시리얼 %{serial}"
+  subtitle_app_one: "%{app}에서 USB 장치에 접근하려고 합니다."
+  subtitle_app_other: "%{app}에서 USB 장치에 접근하려고 합니다."
+  subtitle_one: "애플리케이션에서 USB 장치에 접근하려고 합니다."
+  subtitle_other: "애플리케이션에서 USB 장치에 접근하려고 합니다."
+  read_only: "읽기 전용"
+  read_write: "읽기 및 쓰기"
+  warning: "앱이 허용한 장치를 직접 제어하게 됩니다."
+  deny: "거부"
+  allow: "허용"
