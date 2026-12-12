@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "両方を残す"
   decimal_point: "."
   modified_format: "%{year}年%{month}月%{day}日 %{hour}:%{minute}"
+  recent: "最近使用したファイル"
+  empty_recent: "最近使用したファイルはありません"
+  network_share: "%{server} の %{share}"
+  view_grid: "グリッド表示"
+  view_list: "リスト表示"

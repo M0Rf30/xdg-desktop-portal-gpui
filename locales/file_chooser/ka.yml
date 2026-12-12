@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "ორივეს დატოვება"
   decimal_point: ","
   modified_format: "%{day}.%{month}.%{year} %{hour}:%{minute}"
+  recent: "ბოლოს გამოყენებული"
+  empty_recent: "ბოლოს გამოყენებული ფაილები არ არის"
+  network_share: "%{share} სერვერზე %{server}"
+  view_grid: "ბადის სახით ჩვენება"
+  view_list: "სიის სახით ჩვენება"

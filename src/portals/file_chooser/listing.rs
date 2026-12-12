@@ -28,6 +28,26 @@ pub struct Entry {
     /// Seconds since the epoch.
     pub modified: i64,
     pub mime: String,
+    /// Set for what the Recent place lists, files from many folders: `name` is then the full
+    /// path.
+    pub recent: Option<Recent>,
+}
+
+/// What the Recent place knows of a file besides what the disk says.
+#[derive(Clone, Debug)]
+pub struct Recent {
+    /// The folder the file is in, as text for a person (`~/Documents`).
+    pub folder: SharedString,
+    /// When it was last used, seconds since the epoch.
+    pub used: i64,
+}
+
+impl Entry {
+    /// The time the list shows and sorts by: when a recent file was used, else when the file
+    /// was modified.
+    pub fn shown_time(&self) -> i64 {
+        self.recent.as_ref().map_or(self.modified, |r| r.used)
+    }
 }
 
 /// What the reading thread sends.
@@ -128,6 +148,7 @@ fn entry(
         size: if is_dir { 0 } else { meta.len() },
         modified: meta.mtime(),
         mime,
+        recent: None,
     })
 }
 
@@ -144,7 +165,7 @@ pub fn compare(a: &Entry, b: &Entry, key: SortKey, ascending: bool) -> Ordering 
     let by_key = match key {
         SortKey::Name => natural_cmp(&a.label, &b.label),
         SortKey::Size => a.size.cmp(&b.size),
-        SortKey::Modified => a.modified.cmp(&b.modified),
+        SortKey::Modified => a.shown_time().cmp(&b.shown_time()),
     };
     let ordered = by_key.then_with(|| natural_cmp(&a.label, &b.label));
     b.is_dir.cmp(&a.is_dir).then(if ascending {
@@ -274,6 +295,7 @@ mod tests {
             size,
             modified,
             mime: String::new(),
+            recent: None,
         }
     }
 

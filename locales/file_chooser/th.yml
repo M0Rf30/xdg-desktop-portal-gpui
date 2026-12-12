@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "เก็บไว้ทั้งสอง"
   decimal_point: "."
   modified_format: "%{day}/%{month}/%{year} %{hour}:%{minute}"
+  recent: "ล่าสุด"
+  empty_recent: "ไม่มีไฟล์ล่าสุด"
+  network_share: "%{share} บน %{server}"
+  view_grid: "แสดงเป็นตาราง"
+  view_list: "แสดงเป็นรายการ"

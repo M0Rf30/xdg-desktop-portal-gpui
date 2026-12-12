@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Păstrează ambele"
   decimal_point: ","
   modified_format: "%{day}.%{month}.%{year}, %{hour}:%{minute}"
+  recent: "Recente"
+  empty_recent: "Niciun fișier recent"
+  network_share: "%{share} pe %{server}"
+  view_grid: "Afișează ca grilă"
+  view_list: "Afișează ca listă"

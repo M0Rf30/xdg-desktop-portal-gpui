@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "نگه داشتن هر دو"
   decimal_point: "."
   modified_format: "%{year}-%{month}-%{day} %{hour}:%{minute}"
+  recent: "اخیر"
+  empty_recent: "پرونده اخیری وجود ندارد"
+  network_share: "%{share} روی %{server}"
+  view_grid: "نمایش به صورت جدول"
+  view_list: "نمایش به صورت فهرست"

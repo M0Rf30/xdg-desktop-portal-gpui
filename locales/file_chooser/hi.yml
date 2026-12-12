@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "दोनों रखें"
   decimal_point: "."
   modified_format: "%{day}/%{month}/%{year} %{hour}:%{minute}"
+  recent: "हाल के"
+  empty_recent: "कोई हाल की फ़ाइलें नहीं"
+  network_share: "%{server} पर %{share}"
+  view_grid: "ग्रिड के रूप में दिखाएँ"
+  view_list: "सूची के रूप में दिखाएँ"

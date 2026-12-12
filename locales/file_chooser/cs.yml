@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Ponechat oba"
   decimal_point: ","
   modified_format: "%{day}. %{month}. %{year} %{hour}:%{minute}"
+  recent: "Nedávné"
+  empty_recent: "Žádné nedávné soubory"
+  network_share: "%{share} na %{server}"
+  view_grid: "Zobrazit jako mřížku"
+  view_list: "Zobrazit jako seznam"

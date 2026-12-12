@@ -1,9 +1,13 @@
-//! The dialog's sidebar: the home folder, the user's folders (`user-dirs.dirs`), GTK
-//! bookmarks and mounted volumes; and the folder each app used last.
+//! The dialog's sidebar: the recent files, the home folder, the user's folders
+//! (`user-dirs.dirs`), GTK bookmarks and mounted volumes ([`mounts`]); and the folder each app
+//! used last.
 
 use std::path::{Path, PathBuf};
 
 use percent_encoding::percent_decode_str;
+use rust_i18n::t;
+
+use super::mounts::{self, Volume};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -14,6 +18,8 @@ pub enum Section {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    /// Not a folder: the files used recently, from every folder.
+    Recent,
     Home,
     Desktop,
     Documents,
@@ -23,6 +29,8 @@ pub enum Kind {
     Videos,
     Bookmark,
     Volume,
+    /// A network share or another FUSE mount.
+    Network,
     Root,
 }
 
@@ -30,6 +38,7 @@ impl Kind {
     /// The name of the SVG in `assets/icons`.
     pub fn icon(self) -> &'static str {
         match self {
+            Kind::Recent => "files-recent",
             Kind::Home => "files-home",
             Kind::Desktop => "files-desktop",
             Kind::Documents => "files-documents",
@@ -39,6 +48,7 @@ impl Kind {
             Kind::Videos => "files-videos",
             Kind::Bookmark => "files-bookmark",
             Kind::Volume => "files-drive",
+            Kind::Network => "files-network",
             Kind::Root => "files-computer",
         }
     }
@@ -78,8 +88,9 @@ fn config_home(home: &Path) -> PathBuf {
 }
 
 /// Every place there is to show, reading the disk: call it off the UI thread.
-/// `home_name` is the translated label of the home folder and `root_name` of `/`.
-pub fn load(home_name: &str, root_name: &str) -> Vec<Place> {
+/// `home_name` is the translated label of the home folder and `root_name` of `/`; with a
+/// `recent_name` the places start with the recent files.
+pub fn load(home_name: &str, root_name: &str, recent_name: Option<&str>) -> Vec<Place> {
     let home = home();
     let config = config_home(&home);
     let user_dirs = std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
@@ -87,14 +98,28 @@ pub fn load(home_name: &str, root_name: &str) -> Vec<Place> {
         .or_else(|_| std::fs::read_to_string(home.join(".gtk-bookmarks")))
         .unwrap_or_default();
     let user = std::env::var("USER").unwrap_or_default();
-    let volumes = volume_roots(&user)
-        .iter()
-        .flat_map(|root| subfolders(root))
-        .collect();
+    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute());
+    let owner = mounts::Owner {
+        user: &user,
+        home: &home,
+        runtime_dir: runtime_dir.as_deref(),
+    };
+    let mounted = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+    let volumes = mounts::volumes(
+        &mounts::parse_mountinfo(&String::from_utf8_lossy(&mounted)),
+        &owner,
+        subfolders,
+        |share, server| {
+            t!("file_chooser.network_share", share = share, server = server).into_owned()
+        },
+    );
     assemble(
         &home,
         home_name,
         root_name,
+        recent_name,
         &parse_user_dirs(&user_dirs, &home),
         &parse_bookmarks(&bookmarks),
         volumes,
@@ -102,43 +127,44 @@ pub fn load(home_name: &str, root_name: &str) -> Vec<Place> {
     )
 }
 
-/// Where removable volumes are mounted: udisks's folder for the user, and the older one.
-fn volume_roots(user: &str) -> Vec<PathBuf> {
-    vec![
-        Path::new("/run/media").join(user),
-        Path::new("/media").join(user),
-        PathBuf::from("/media"),
-    ]
-}
-
-/// The folders inside `root`, which are the mount points of volumes.
+/// The folders inside `root`: what GVfs has mounted, in its FUSE folder.
 fn subfolders(root: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(root)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_dir())
         .collect();
     found.sort();
     found
 }
 
+#[allow(clippy::too_many_arguments)]
 fn assemble(
     home: &Path,
     home_name: &str,
     root_name: &str,
+    recent_name: Option<&str>,
     user_dirs: &[(String, PathBuf)],
     bookmarks: &[(PathBuf, Option<String>)],
-    volumes: Vec<PathBuf>,
+    volumes: Vec<Volume>,
     is_dir: impl Fn(&Path) -> bool,
 ) -> Vec<Place> {
-    let mut places = vec![Place {
+    let mut places: Vec<Place> = recent_name
+        .map(|name| Place {
+            name: name.to_owned(),
+            path: PathBuf::new(),
+            kind: Kind::Recent,
+            section: Section::Places,
+        })
+        .into_iter()
+        .collect();
+    places.push(Place {
         name: home_name.to_owned(),
         path: home.to_path_buf(),
         kind: Kind::Home,
         section: Section::Places,
-    }];
+    });
     for (key, kind) in USER_DIRS {
         if let Some((_, path)) = user_dirs.iter().find(|(k, _)| k == key)
             && is_dir(path)
@@ -162,12 +188,16 @@ fn assemble(
             });
         }
     }
-    for path in volumes {
-        if !shown(&places, &path) {
+    for volume in volumes {
+        if !shown(&places, &volume.path) {
             places.push(Place {
-                name: base_name(&path),
-                path,
-                kind: Kind::Volume,
+                name: volume.name,
+                path: volume.path,
+                kind: if volume.network {
+                    Kind::Network
+                } else {
+                    Kind::Volume
+                },
                 section: Section::Devices,
             });
         }
@@ -376,13 +406,23 @@ mod tests {
             (PathBuf::from("/srv/data"), Some("Data".to_owned())),
             (PathBuf::from("/srv/missing"), None),
         ];
+        let volume = |path: &str, name: &str, network| Volume {
+            path: PathBuf::from(path),
+            name: name.to_owned(),
+            network,
+        };
         let places = assemble(
             home,
             "Home",
             "File System",
+            Some("Recent"),
             &user,
             &bookmarks,
-            vec![PathBuf::from("/run/media/me/USB")],
+            vec![
+                volume("/run/media/me/USB", "USB", false),
+                volume("/srv/data", "Already a bookmark", false),
+                volume("/home/me/nas", "NAS", true),
+            ],
             |p| p != Path::new("/home/me/Gone") && p != Path::new("/srv/missing"),
         );
         let summary: Vec<(&str, Section)> = places
@@ -392,13 +432,17 @@ mod tests {
         assert_eq!(
             summary,
             [
+                ("Recent", Section::Places),
                 ("Home", Section::Places),
                 ("Downloads", Section::Places),
                 ("Data", Section::Bookmarks),
                 ("USB", Section::Devices),
+                ("NAS", Section::Devices),
                 ("File System", Section::Devices),
             ]
         );
-        assert_eq!(places[1].kind, Kind::Download);
+        assert_eq!(places[2].kind, Kind::Download);
+        assert_eq!(places[0].kind, Kind::Recent);
+        assert_eq!(places[5].kind, Kind::Network);
     }
 }

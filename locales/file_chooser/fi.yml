@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Säilytä molemmat"
   decimal_point: ","
   modified_format: "%{day}.%{month}.%{year} %{hour}:%{minute}"
+  recent: "Viimeisimmät"
+  empty_recent: "Ei viimeaikaisia tiedostoja"
+  network_share: "%{share} palvelimella %{server}"
+  view_grid: "Näytä ruudukkona"
+  view_list: "Näytä luettelona"

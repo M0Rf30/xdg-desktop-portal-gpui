@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Beide behouden"
   decimal_point: ","
   modified_format: "%{day}-%{month}-%{year} %{hour}:%{minute}"
+  recent: "Recent"
+  empty_recent: "Geen recente bestanden"
+  network_share: "%{share} op %{server}"
+  view_grid: "Weergeven als raster"
+  view_list: "Weergeven als lijst"

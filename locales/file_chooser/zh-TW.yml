@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "兩者都保留"
   decimal_point: "."
   modified_format: "%{year}年%{month}月%{day}日 %{hour}:%{minute}"
+  recent: "最近使用"
+  empty_recent: "沒有最近使用的檔案"
+  network_share: "%{server} 上的 %{share}"
+  view_grid: "以格狀顯示"
+  view_list: "以清單顯示"

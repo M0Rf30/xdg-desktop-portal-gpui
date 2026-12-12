@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Conserver les deux"
   decimal_point: ","
   modified_format: "%{day}/%{month}/%{year} %{hour}:%{minute}"
+  recent: "Récents"
+  empty_recent: "Aucun fichier récent"
+  network_share: "%{share} sur %{server}"
+  view_grid: "Afficher en grille"
+  view_list: "Afficher en liste"

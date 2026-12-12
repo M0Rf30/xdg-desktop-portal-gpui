@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Оставить оба"
   decimal_point: ","
   modified_format: "%{day}.%{month}.%{year} %{hour}:%{minute}"
+  recent: "Недавние"
+  empty_recent: "Нет недавних файлов"
+  network_share: "%{share} на %{server}"
+  view_grid: "Показать сеткой"
+  view_list: "Показать списком"

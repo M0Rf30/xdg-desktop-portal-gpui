@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Palikti abu"
   decimal_point: ","
   modified_format: "%{year}-%{month}-%{day} %{hour}:%{minute}"
+  recent: "Naujausi"
+  empty_recent: "Nėra naujausių failų"
+  network_share: "%{share} serveryje %{server}"
+  view_grid: "Rodyti kaip tinklelį"
+  view_list: "Rodyti kaip sąrašą"

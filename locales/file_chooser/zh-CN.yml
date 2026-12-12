@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "全部保留"
   decimal_point: "."
   modified_format: "%{year}年%{month}月%{day}日 %{hour}:%{minute}"
+  recent: "最近使用"
+  empty_recent: "没有最近使用的文件"
+  network_share: "%{server} 上的 %{share}"
+  view_grid: "以网格显示"
+  view_list: "以列表显示"

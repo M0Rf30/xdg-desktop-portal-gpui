@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Simpan keduanya"
   decimal_point: ","
   modified_format: "%{day}/%{month}/%{year} %{hour}:%{minute}"
+  recent: "Terbaru"
+  empty_recent: "Tidak ada berkas terbaru"
+  network_share: "%{share} di %{server}"
+  view_grid: "Tampilkan sebagai kisi"
+  view_list: "Tampilkan sebagai daftar"

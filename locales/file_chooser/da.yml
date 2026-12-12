@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Behold begge"
   decimal_point: ","
   modified_format: "%{day}.%{month}.%{year} %{hour}:%{minute}"
+  recent: "Seneste"
+  empty_recent: "Ingen seneste filer"
+  network_share: "%{share} på %{server}"
+  view_grid: "Vis som gitter"
+  view_list: "Vis som liste"

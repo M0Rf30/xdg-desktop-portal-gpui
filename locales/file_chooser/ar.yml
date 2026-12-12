@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "أبقِ الاثنين"
   decimal_point: "."
   modified_format: "%{day}/%{month}/%{year} %{hour}:%{minute}"
+  recent: "الأخيرة"
+  empty_recent: "لا توجد ملفات حديثة"
+  network_share: "%{share} على %{server}"
+  view_grid: "عرض كشبكة"
+  view_list: "عرض كقائمة"

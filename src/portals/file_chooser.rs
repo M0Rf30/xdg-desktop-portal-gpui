@@ -3,16 +3,21 @@
 //!
 //! One dialog serves the three methods. [`options`] reads what the app asked for, [`view`]
 //! is the dialog, and the rest is what it is made of: [`listing`] reads a folder,
-//! [`places`] finds the sidebar's entries and the folder the app used last, [`filter`] and
-//! [`mime`] decide which files a filter lets through, and [`paths`] holds the path and URI
-//! handling.
+//! [`places`] finds the sidebar's entries and the folder the app used last ([`mounts`] reads
+//! the mounted disks and network shares, [`recent`] the recently used files, which the
+//! dialog adds the chosen files to), [`thumbnails`] gives the list its previews, [`filter`]
+//! and [`mime`] decide which files a filter lets through, and [`paths`] holds the path and
+//! URI handling.
 
 mod filter;
 mod listing;
 mod mime;
+mod mounts;
 mod options;
 pub(crate) mod paths;
 mod places;
+mod recent;
+mod thumbnails;
 mod view;
 
 use std::path::PathBuf;
@@ -60,7 +65,7 @@ impl Portal {
         let work = async move {
             let setup = unblock({
                 let (spec, app_id) = (spec.clone(), app_id.clone());
-                move || prepare(spec, &app_id)
+                move || prepare(spec, app_id)
             })
             .await;
             let window = dialog::Options::new(spec.title.clone(), 900.0, 600.0)
@@ -75,7 +80,23 @@ impl Portal {
                 Err(response) => return response,
             };
             let folder = answer.folder.clone();
-            unblock(move || places::remember_folder(&app_id, &folder)).await;
+            // Folders are not documents: only files go in the recent list.
+            let files = if matches!(
+                spec.mode,
+                Mode::Open {
+                    directory: true,
+                    ..
+                }
+            ) {
+                Vec::new()
+            } else {
+                answer.paths.clone()
+            };
+            unblock(move || {
+                places::remember_folder(&app_id, &folder);
+                recent::remember(&app_id, &files, &mime::database());
+            })
+            .await;
             (request::SUCCESS, options::results(&spec, answer))
         };
         request::run(connection, handle, work).await
@@ -107,15 +128,31 @@ fn default_title(mode: Mode) -> String {
 }
 
 /// Reads the disk for what the dialog starts from: call it off the UI thread.
-fn prepare(spec: Spec, app_id: &str) -> Setup {
+fn prepare(spec: Spec, app_id: String) -> Setup {
     let home = places::home();
-    let folder = start_folder(&spec, app_id).unwrap_or_else(|| home.clone());
+    let folder = start_folder(&spec, &app_id).unwrap_or_else(|| home.clone());
+    // Folders are not recorded as recent, so there is nothing to list when picking one.
+    let recent = matches!(
+        spec.mode,
+        Mode::Open {
+            directory: false,
+            ..
+        }
+    )
+    .then(|| t!("file_chooser.recent").into_owned());
     Setup {
-        places: places::load(&t!("file_chooser.home"), &t!("file_chooser.file_system")),
+        places: places::load(
+            &t!("file_chooser.home"),
+            &t!("file_chooser.file_system"),
+            recent.as_deref(),
+        ),
         db: mime::database(),
         spec,
         folder,
         home,
+        app_id,
+        recent_file: recent::file(),
+        thumbnails: thumbnails::cache_root(),
     }
 }
 

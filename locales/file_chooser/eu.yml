@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Mantendu biak"
   decimal_point: ","
   modified_format: "%{year}/%{month}/%{day} %{hour}:%{minute}"
+  recent: "Azkenak"
+  empty_recent: "Ez dago azken fitxategirik"
+  network_share: "%{server} zerbitzariko %{share}"
+  view_grid: "Erakutsi sareta gisa"
+  view_list: "Erakutsi zerrenda gisa"

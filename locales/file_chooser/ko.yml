@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "둘 다 유지"
   decimal_point: "."
   modified_format: "%{year}년 %{month}월 %{day}일 %{hour}:%{minute}"
+  recent: "최근 사용"
+  empty_recent: "최근 파일 없음"
+  network_share: "%{server}의 %{share}"
+  view_grid: "격자로 보기"
+  view_list: "목록으로 보기"

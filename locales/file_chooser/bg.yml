@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Запазване и на двата"
   decimal_point: ","
   modified_format: "%{day}.%{month}.%{year} г. %{hour}:%{minute}"
+  recent: "Последни"
+  empty_recent: "Няма скорошни файлове"
+  network_share: "%{share} на %{server}"
+  view_grid: "Показване като мрежа"
+  view_list: "Показване като списък"

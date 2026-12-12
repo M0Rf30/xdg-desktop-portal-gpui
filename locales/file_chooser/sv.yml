@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Behåll båda"
   decimal_point: ","
   modified_format: "%{year}-%{month}-%{day} %{hour}:%{minute}"
+  recent: "Senaste"
+  empty_recent: "Inga senaste filer"
+  network_share: "%{share} på %{server}"
+  view_grid: "Visa som rutnät"
+  view_list: "Visa som lista"

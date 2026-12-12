@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Διατήρηση και των δύο"
   decimal_point: ","
   modified_format: "%{day}/%{month}/%{year} %{hour}:%{minute}"
+  recent: "Πρόσφατα"
+  empty_recent: "Δεν υπάρχουν πρόσφατα αρχεία"
+  network_share: "%{share} στο %{server}"
+  view_grid: "Προβολή ως πλέγμα"
+  view_list: "Προβολή ως λίστα"

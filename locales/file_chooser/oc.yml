@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Gardar los dos"
   decimal_point: ","
   modified_format: "%{day}/%{month}/%{year} %{hour}:%{minute}"
+  recent: "Recents"
+  empty_recent: "Cap de fichièr recent"
+  network_share: "%{share} sus %{server}"
+  view_grid: "Afichar en grasilha"
+  view_list: "Afichar en lista"

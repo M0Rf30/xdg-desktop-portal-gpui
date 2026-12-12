@@ -2,7 +2,9 @@
 //!
 //! One view serves all three methods. The list shows the folder `dir`, read on a thread of
 //! its own; `rows` are the entries that pass the hidden-files switch and the filter, in
-//! sort order; the selection is kept by file name so it survives a re-sort.
+//! sort order; the selection is kept by file name so it survives a re-sort. The list is also
+//! the Recent place, which holds files from many folders and names them by their full path
+//! (`recent`), and it can be a list or a grid of previews (`grid`).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -13,10 +15,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use futures::StreamExt;
+use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gpui::{
-    App, Context, Entity, FocusHandle, KeyBinding, Modifiers, ScrollStrategy, SharedString,
-    Subscription, Task, UniformListScrollHandle, Window, actions,
+    App, Context, Entity, FocusHandle, KeyBinding, Modifiers, RenderImage, ScrollStrategy,
+    SharedString, Subscription, Task, UniformListScrollHandle, Window, actions,
 };
 use rust_i18n::t;
 
@@ -26,6 +28,8 @@ use super::{
     options::{Answer, Choice, ChoiceKind, Mode, Spec},
     paths::{self, Completion},
     places::Place,
+    recent,
+    thumbnails::{self, Request},
 };
 use crate::{
     bridge::unblock,
@@ -48,6 +52,10 @@ actions!(
         RowPageDown,
         RowFirst,
         RowLast,
+        RowLeft,
+        RowRight,
+        ExtendLeft,
+        ExtendRight,
         ExtendUp,
         ExtendDown,
         ExtendPageUp,
@@ -76,6 +84,10 @@ const TYPE_AHEAD: Duration = Duration::from_secs(1);
 const LIVE_SORT: usize = 5_000;
 /// How many completions the location field offers.
 pub const MAX_COMPLETIONS: usize = 8;
+/// What the decoded thumbnails kept in memory may weigh in all, in bytes.
+const THUMBNAIL_MEMORY: usize = 8 << 20;
+/// How many rows of the grid Page Up and Page Down move.
+const GRID_PAGE: isize = 3;
 
 /// Registers the dialog's key bindings; call once at startup.
 pub fn bind_keys(cx: &mut App) {
@@ -90,6 +102,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("pagedown", RowPageDown, Some(LIST_CONTEXT)),
         KeyBinding::new("home", RowFirst, Some(LIST_CONTEXT)),
         KeyBinding::new("end", RowLast, Some(LIST_CONTEXT)),
+        KeyBinding::new("left", RowLeft, Some(LIST_CONTEXT)),
+        KeyBinding::new("right", RowRight, Some(LIST_CONTEXT)),
+        KeyBinding::new("shift-left", ExtendLeft, Some(LIST_CONTEXT)),
+        KeyBinding::new("shift-right", ExtendRight, Some(LIST_CONTEXT)),
         KeyBinding::new("shift-up", ExtendUp, Some(LIST_CONTEXT)),
         KeyBinding::new("shift-down", ExtendDown, Some(LIST_CONTEXT)),
         KeyBinding::new("shift-pageup", ExtendPageUp, Some(LIST_CONTEXT)),
@@ -112,6 +128,12 @@ pub struct Setup {
     pub folder: PathBuf,
     pub home: PathBuf,
     pub db: Arc<MimeDb>,
+    /// The app that asked, which sees the recent files made private to it.
+    pub app_id: String,
+    /// The file of recently used files.
+    pub recent_file: PathBuf,
+    /// The folder of the thumbnail cache.
+    pub thumbnails: PathBuf,
 }
 
 /// A pop-up list that is open.
@@ -141,9 +163,21 @@ pub struct Chooser {
     db: Arc<MimeDb>,
     home: PathBuf,
     places: Vec<Place>,
+    app_id: String,
+    recent_file: PathBuf,
+    thumbnail_root: PathBuf,
+    thumbnails: thumbnails::Cache<Arc<RenderImage>>,
 
-    /// The folder shown.
+    /// The folder shown; while `recent` is set, the one shown last.
     dir: PathBuf,
+    /// The Recent place is shown instead of a folder.
+    recent: bool,
+    /// The sort that Recent replaced with the latest first, to come back to.
+    sort_before_recent: Option<(SortKey, bool)>,
+    /// Previews in a grid instead of rows.
+    grid: bool,
+    /// How many files a line of the grid holds, from the width of the last frame.
+    columns: usize,
     entries: Vec<Entry>,
     /// Indexes into `entries`: what is shown, in order.
     rows: Vec<usize>,
@@ -204,6 +238,9 @@ impl Chooser {
             folder,
             home,
             db,
+            app_id,
+            recent_file,
+            thumbnails: thumbnail_root,
         } = setup;
         let initial_name = spec
             .current_name
@@ -238,7 +275,15 @@ impl Chooser {
             db,
             home,
             places,
+            app_id,
+            recent_file,
+            thumbnail_root,
+            thumbnails: thumbnails::Cache::new(THUMBNAIL_MEMORY),
             dir: PathBuf::new(),
+            recent: false,
+            sort_before_recent: None,
+            grid: false,
+            columns: 1,
             entries: Vec::new(),
             rows: Vec::new(),
             loading: false,
@@ -278,6 +323,44 @@ impl Chooser {
     /// Opens `dir`: clears the list and reads the folder on a thread of its own.
     fn navigate(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.dir = dir.clone();
+        if self.recent {
+            self.recent = false;
+            if let Some((sort, ascending)) = self.sort_before_recent.take() {
+                (self.sort, self.ascending) = (sort, ascending);
+            }
+        }
+        self.clear_list();
+        let want = self.want();
+        self.read_from(listing::read(dir, want, self.db.clone()), cx);
+    }
+
+    /// Shows the recently used files, the latest first.
+    fn show_recent(&mut self, cx: &mut Context<Self>) {
+        if !self.recent {
+            self.recent = true;
+            self.sort_before_recent = Some((self.sort, self.ascending));
+            (self.sort, self.ascending) = (SortKey::Modified, false);
+        }
+        self.clear_list();
+        let chunks = recent::read(
+            self.recent_file.clone(),
+            self.app_id.clone(),
+            self.want(),
+            self.db.clone(),
+            self.home.clone(),
+        );
+        self.read_from(chunks, cx);
+    }
+
+    fn want(&self) -> Want {
+        Want {
+            dirs_only: !self.spec.mode.lists_files(),
+            sniff_content: self.spec.filters.iter().any(|f| f.wants_mime()),
+        }
+    }
+
+    /// Forgets what the list held and what was being done to it.
+    fn clear_list(&mut self) {
         self.entries.clear();
         self.rows.clear();
         self.selected.clear();
@@ -290,11 +373,10 @@ impl Chooser {
         self.editing_location = false;
         self.completions.clear();
         self.new_folder = None;
-        let want = Want {
-            dirs_only: !self.spec.mode.lists_files(),
-            sniff_content: self.spec.filters.iter().any(|f| f.wants_mime()),
-        };
-        let mut chunks = listing::read(dir, want, self.db.clone());
+    }
+
+    /// Fills the list from `chunks`; dropping the task stops the thread reading.
+    fn read_from(&mut self, mut chunks: UnboundedReceiver<Chunk>, cx: &mut Context<Self>) {
         self._reading = Some(cx.spawn(async move |this, cx| {
             while let Some(chunk) = chunks.next().await {
                 if this.update(cx, |this, cx| this.receive(chunk, cx)).is_err() {
@@ -322,7 +404,7 @@ impl Chooser {
                     self.selected = HashSet::from([name]);
                     self.cursor = Some(row);
                     self.anchor = Some(row);
-                    self.scroll.scroll_to_item(row, ScrollStrategy::Center);
+                    self.scroll_to(row, ScrollStrategy::Center);
                 }
             }
             Chunk::Failed(reason) => {
@@ -373,6 +455,9 @@ impl Chooser {
     }
 
     fn go_up(&mut self, cx: &mut Context<Self>) {
+        if self.recent {
+            return;
+        }
         if let Some(parent) = self.dir.parent() {
             let came_from = self.dir.file_name().map(OsString::from);
             self.navigate(parent.to_path_buf(), cx);
@@ -496,8 +581,45 @@ impl Chooser {
         } else {
             self.select_row(row);
         }
-        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        self.scroll_to(row, ScrollStrategy::Nearest);
         self.after_selection_change(cx);
+    }
+
+    /// Brings `row` into view: the grid scrolls by its lines.
+    fn scroll_to(&self, row: usize, strategy: ScrollStrategy) {
+        let line = if self.grid { row / self.columns } else { row };
+        self.scroll.scroll_to_item(line, strategy);
+    }
+
+    /// How far Up and Down move: a line of the grid.
+    fn line_step(&self) -> isize {
+        if self.grid { self.columns as isize } else { 1 }
+    }
+
+    /// How far Page Up and Page Down move.
+    fn page_step(&self) -> isize {
+        if self.grid {
+            self.columns as isize * GRID_PAGE
+        } else {
+            PAGE
+        }
+    }
+
+    /// Left and Right move along a line of the grid, toward where the reading starts, and
+    /// do nothing in a list.
+    fn move_sideways(&mut self, toward_end: bool, extend: bool, cx: &mut Context<Self>) {
+        if self.grid {
+            let forward = toward_end != crate::i18n::rtl();
+            self.move_cursor(if forward { 1 } else { -1 }, extend, cx);
+        }
+    }
+
+    fn toggle_grid(&mut self, cx: &mut Context<Self>) {
+        self.grid = !self.grid;
+        if let Some(row) = self.cursor {
+            self.scroll_to(row, ScrollStrategy::Nearest);
+        }
+        cx.notify();
     }
 
     /// Letters typed in the list jump to the next entry starting with them.
@@ -729,10 +851,15 @@ impl Chooser {
                     .selected_entries()
                     .map(|e| self.dir.join(&e.name))
                     .collect();
-                if picked.is_empty() {
+                let Some(first) = picked.first() else {
                     return;
-                }
-                self.finish(picked, self.dir.clone(), window);
+                };
+                // The recent files are from many folders: the dialog ends in the first's.
+                let folder = match first.parent() {
+                    Some(parent) if self.recent => parent.to_path_buf(),
+                    _ => self.dir.clone(),
+                };
+                self.finish(picked, folder, window);
             }
             Mode::Open {
                 directory: true, ..
@@ -880,6 +1007,9 @@ impl Chooser {
     // New folder
 
     fn toggle_new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.recent {
+            return;
+        }
         if self.new_folder.take().is_some() {
             window.focus(&self.list_focus, cx);
         } else {
@@ -987,6 +1117,50 @@ impl Chooser {
         cx.notify();
     }
 
+    // Thumbnails
+
+    /// The preview of `entry` if it is in memory. Otherwise it is looked for, or made, on a
+    /// thread of its own, and the list is drawn again when it is there.
+    fn thumbnail(
+        &mut self,
+        entry: &Entry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<RenderImage>> {
+        if entry.is_dir || entry.size == 0 {
+            return None;
+        }
+        let key = (self.dir.join(&entry.name), entry.modified);
+        match self.thumbnails.request(&key) {
+            Request::Ready(image) => Some(image),
+            Request::Wait => None,
+            Request::Fetch => {
+                let root = self.thumbnail_root.clone();
+                let mime = entry.mime.clone();
+                cx.spawn_in(window, async move |this, cx| {
+                    let (path, mtime) = key.clone();
+                    let png = unblock(move || thumbnails::fetch(&root, &path, mtime, &mime)).await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        let loaded = png.and_then(|bytes| {
+                            let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)
+                                .to_image_data(cx.svg_renderer())
+                                .ok()?;
+                            let size = image.size(0);
+                            let weight = size.width.0 as usize * size.height.0 as usize * 4;
+                            Some((image, weight))
+                        });
+                        for dropped in this.thumbnails.finish(key, loaded) {
+                            let _ = window.drop_image(dropped);
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+                None
+            }
+        }
+    }
+
     // Icons
 
     /// The theme's icon for a type of file, looked up once.
@@ -1082,6 +1256,9 @@ mod tests {
             folder: folder.0.clone(),
             home: folder.0.clone(),
             db: Arc::new(MimeDb::parse("*.txt:text/plain\n*.png:image/png", "", "")),
+            app_id: "org.example.App".into(),
+            recent_file: folder.0.join("recently-used.xbel"),
+            thumbnails: folder.0.join("thumbnails"),
         };
         let (reply, answer) = Reply::detached();
         let (chooser, cx) = cx.add_window_view(|window, cx| Chooser::new(setup, reply, window, cx));
@@ -1241,5 +1418,94 @@ mod tests {
             answer.paths,
             [folder.0.join("a (1).txt"), folder.0.join("new.txt")]
         );
+    }
+    /// Runs the executor until the list has been read again, for a thread that fills it.
+    fn wait_loaded(chooser: &Entity<Chooser>, cx: &mut VisualTestContext) {
+        for _ in 0..200 {
+            cx.run_until_parked();
+            if chooser.read_with(cx, |c, _| !c.loading) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[gpui::test]
+    fn the_recent_place_lists_recent_files_through_the_filter_and_answers_with_their_folder(
+        cx: &mut TestAppContext,
+    ) {
+        let folder = Folder::new("recent");
+        let elsewhere = Folder::new("recent-elsewhere");
+        let xbel = |path: &Path| {
+            format!(
+                "<bookmark href=\"{}\" added=\"2026-01-01T00:00:00Z\" modified=\"2026-01-01T00:00:00Z\" visited=\"2026-01-01T00:00:00Z\"/>",
+                paths::uri(path)
+            )
+        };
+        std::fs::write(
+            folder.0.join("recently-used.xbel"),
+            format!(
+                "<xbel version=\"1.0\">{}{}{}</xbel>",
+                xbel(&elsewhere.0.join("a.txt")),
+                xbel(&elsewhere.0.join("b.png")),
+                xbel(&elsewhere.0.join("missing.txt")),
+            ),
+        )
+        .unwrap();
+        let (chooser, mut answer, cx) = open(
+            Mode::Open {
+                multiple: false,
+                directory: false,
+            },
+            &folder,
+            |spec| {
+                spec.filters = vec![super::super::filter::Filter::from_wire((
+                    "Text".into(),
+                    vec![(0, "*.txt".into())],
+                ))];
+            },
+            cx,
+        );
+        chooser.update(cx, |c, cx| c.show_recent(cx));
+        wait_loaded(&chooser, cx);
+        // Only what exists, and what the filter lets through.
+        assert_eq!(labels(&chooser, cx), ["a.txt"]);
+        cx.simulate_keystrokes("down enter");
+        let answer = answer.try_recv().unwrap().expect("answered");
+        assert_eq!(answer.paths, [elsewhere.0.join("a.txt")]);
+        assert_eq!(answer.folder, elsewhere.0);
+    }
+
+    #[gpui::test]
+    fn left_and_right_move_through_the_grid_and_do_nothing_in_a_list(cx: &mut TestAppContext) {
+        let folder = Folder::new("grid");
+        let (chooser, _answer, cx) = open(
+            Mode::Open {
+                multiple: false,
+                directory: false,
+            },
+            &folder,
+            |_| {},
+            cx,
+        );
+        let selected = |cx: &VisualTestContext| {
+            chooser.read_with(cx, |c, _| {
+                let mut names: Vec<String> = c
+                    .selected
+                    .iter()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .collect();
+                names.sort();
+                names
+            })
+        };
+        cx.simulate_keystrokes("right right");
+        assert!(selected(cx).is_empty());
+        chooser.update(cx, |c, cx| c.toggle_grid(cx));
+        cx.run_until_parked();
+        assert!(chooser.read_with(cx, |c, _| c.columns) >= 1);
+        // The first key lands on the first entry, the next one moves along the line.
+        cx.simulate_keystrokes("right right");
+        assert_eq!(selected(cx), ["a.txt"]);
     }
 }

@@ -3,26 +3,26 @@
 use std::ops::Range;
 
 use gpui::{
-    Anchor, AnyElement, AppContext, ClickEvent, Context, Div, ElementId, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ObjectFit, ParentElement, Render, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, anchored, deferred, div,
-    img, point, prelude::FluentBuilder, px, uniform_list,
+    AnyElement, AppContext, ClickEvent, Context, Div, ElementId, FontWeight, InteractiveElement,
+    IntoElement, MouseButton, ObjectFit, ParentElement, Render, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, StyledImage, Window, div, img, prelude::FluentBuilder, px,
+    uniform_list,
 };
 use rust_i18n::t;
 
 use super::{
     Chooser, Complete, CompletionDown, CompletionUp, ExtendDown, ExtendFirst, ExtendLast,
-    ExtendPageDown, ExtendPageUp, ExtendUp, FocusLocation, LIST_CONTEXT, LOCATION_CONTEXT,
-    MAX_COMPLETIONS, Menu, NewFolder, PAGE, ParentFolder, Prompt, RowDown, RowFirst, RowLast,
-    RowPageDown, RowPageUp, RowUp, SelectAll, ToggleHidden,
+    ExtendLeft, ExtendPageDown, ExtendPageUp, ExtendRight, ExtendUp, FocusLocation, LIST_CONTEXT,
+    LOCATION_CONTEXT, MAX_COMPLETIONS, Menu, NewFolder, ParentFolder, Prompt, RowDown, RowFirst,
+    RowLast, RowLeft, RowPageDown, RowPageUp, RowRight, RowUp, SelectAll, ToggleHidden,
 };
 use crate::{
     dialog::{self, Cancel, Confirm},
     input,
     portals::file_chooser::{
-        listing::{self, SortKey},
+        listing::{self, Entry, SortKey},
         options::{ChoiceKind, Mode},
-        places::Section,
+        places::{Kind as PlaceKind, Section},
     },
     theme::Theme,
     widgets::{self, HEIGHT, Kind, Mirrored, sized},
@@ -34,6 +34,17 @@ const ROOT_CONTEXT: &str = "PortalDialog FileChooser";
 /// Width of the size and modified columns, at 100 % text size.
 const SIZE_COLUMN: f32 = 76.0;
 const MODIFIED_COLUMN: f32 = 130.0;
+/// The box that starts a row of the list: an icon, or a preview of the file.
+const ROW_ICON: f32 = 24.0;
+/// Width of the sidebar.
+const SIDEBAR: f32 = 180.0;
+/// What a cell of the grid takes, at 100 % text size, and the box a preview is drawn in.
+const CELL_WIDTH: f32 = 112.0;
+const CELL_HEIGHT: f32 = 116.0;
+const CELL_PREVIEW: f32 = 72.0;
+/// What the grid's width is short of the window's besides the sidebar: the dialog's padding
+/// and border, the gap, the list's own padding and border, and a scroll bar.
+const GRID_MARGIN: f32 = 64.0;
 
 /// A tooltip: one line in a small box.
 struct Tip(SharedString);
@@ -93,7 +104,7 @@ impl Render for Chooser {
             .min_h_0()
             .gap_3()
             .child(self.sidebar(&t, cx))
-            .child(self.file_list(&t, cx));
+            .child(self.file_list(window, &t, cx));
 
         dialog::root(&self.focus, &t)
             .relative()
@@ -131,7 +142,9 @@ impl Chooser {
 
     fn toolbar(&mut self, window: &mut Window, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let up = icon_button("up", "files-up", t.label("parent_folder"), false, t)
-            .when(self.dir.parent().is_none(), |b| b.opacity(0.4))
+            .when(self.recent || self.dir.parent().is_none(), |b| {
+                b.opacity(0.4)
+            })
             .on_click(cx.listener(|this, _, _, cx| this.go_up(cx)));
         let location = if self.editing_location {
             self.location_field(window, t, cx)
@@ -164,6 +177,18 @@ impl Chooser {
             t,
         )
         .on_click(cx.listener(|this, _, _, cx| this.toggle_hidden(cx)));
+        let view = icon_button(
+            "view",
+            if self.grid {
+                "files-list"
+            } else {
+                "files-grid"
+            },
+            t.label(if self.grid { "view_list" } else { "view_grid" }),
+            false,
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_grid(cx)));
         let folder = icon_button(
             "new-folder",
             "files-folder-plus",
@@ -171,6 +196,7 @@ impl Chooser {
             self.new_folder.is_some(),
             t,
         )
+        .when(self.recent, |b| b.opacity(0.4))
         .on_click(cx.listener(|this, _, window, cx| this.toggle_new_folder(window, cx)));
         div()
             .flex()
@@ -182,12 +208,27 @@ impl Chooser {
             .child(location)
             .child(edit)
             .child(hidden)
+            .child(view)
             .child(folder)
             .into_any_element()
     }
 
     /// The folder as clickable parts, the last one always in view.
     fn path_bar(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        if self.recent {
+            return widgets::field_frame(false, t)
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .child(widgets::icon(PlaceKind::Recent.icon(), 14.0, t.muted))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.fg)
+                        .child(t.label("recent")),
+                )
+                .into_any_element();
+        }
         let mut parts: Vec<_> = self.dir.ancestors().collect();
         parts.reverse();
         let last = parts.len().saturating_sub(1);
@@ -251,15 +292,11 @@ impl Chooser {
                 t,
             )))
             .when(!self.completions.is_empty(), |d| {
-                d.child(
-                    deferred(
-                        anchored()
-                            .anchor(Anchor::TopLeft)
-                            .offset(point(px(0.), below))
-                            .child(self.completion_list(t, cx)),
-                    )
-                    .priority(1),
-                )
+                d.child(widgets::popover(
+                    self.completion_list(t, cx),
+                    widgets::Opens::Below,
+                    below,
+                ))
             })
             .into_any_element()
     }
@@ -354,7 +391,7 @@ impl Chooser {
             .flex_col()
             .flex_none()
             .gap_1()
-            .w(sized(180.0))
+            .w(sized(SIDEBAR))
             .overflow_y_scroll();
         let mut section = None;
         for (i, place) in self.places.iter().enumerate() {
@@ -369,7 +406,12 @@ impl Chooser {
                 }
                 section = Some(place.section);
             }
-            let active = self.dir == place.path;
+            let recent = place.kind == PlaceKind::Recent;
+            let active = if recent {
+                self.recent
+            } else {
+                !self.recent && self.dir == place.path
+            };
             let target = place.path.clone();
             column = column.child(
                 widgets::row(("place", i), active, t)
@@ -381,18 +423,31 @@ impl Chooser {
                             .text_color(t.fg)
                             .child(place.name.clone()),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.navigate(target.clone(), cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if recent {
+                            this.show_recent(cx)
+                        } else {
+                            this.navigate(target.clone(), cx)
+                        }
+                    })),
             );
         }
         column.into_any_element()
     }
 
-    fn file_list(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn file_list(&mut self, window: &mut Window, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        // The grid fits as many cells as the window is wide, a line to each list item.
+        let rem = window.rem_size();
+        let room = window.viewport_size().width - rem * (SIDEBAR / 16.0) - px(GRID_MARGIN);
+        self.columns = ((f32::from(room) / f32::from(rem * (CELL_WIDTH / 16.0))) as usize).max(1);
+        let columns = self.columns;
         let body: AnyElement = if self.rows.is_empty() {
             let text = if let Some(reason) = &self.read_error {
                 t!("file_chooser.read_failed", reason = reason).into_owned()
             } else if self.loading {
                 t.label("loading")
+            } else if self.recent {
+                t.label("empty_recent")
             } else {
                 t.label("empty")
             };
@@ -410,9 +465,21 @@ impl Chooser {
                 .child(
                     uniform_list(
                         "files",
-                        self.rows.len(),
-                        cx.processor(|this, range: Range<usize>, _, cx| {
-                            range.map(|row| this.file_row(row, cx)).collect::<Vec<_>>()
+                        if self.grid {
+                            self.rows.len().div_ceil(columns)
+                        } else {
+                            self.rows.len()
+                        },
+                        cx.processor(|this, range: Range<usize>, window, cx| {
+                            range
+                                .map(|item| {
+                                    if this.grid {
+                                        this.grid_line(item, window, cx)
+                                    } else {
+                                        this.file_row(item, window, cx)
+                                    }
+                                })
+                                .collect::<Vec<_>>()
                         }),
                     )
                     .track_scroll(&self.scroll)
@@ -428,12 +495,30 @@ impl Chooser {
             .min_w_0()
             .flex()
             .flex_col()
-            .on_action(cx.listener(|this, _: &RowUp, _, cx| this.move_cursor(-1, false, cx)))
-            .on_action(cx.listener(|this, _: &RowDown, _, cx| this.move_cursor(1, false, cx)))
-            .on_action(cx.listener(|this, _: &RowPageUp, _, cx| this.move_cursor(-PAGE, false, cx)))
             .on_action(
-                cx.listener(|this, _: &RowPageDown, _, cx| this.move_cursor(PAGE, false, cx)),
+                cx.listener(|this, _: &RowUp, _, cx| {
+                    this.move_cursor(-this.line_step(), false, cx)
+                }),
             )
+            .on_action(
+                cx.listener(|this, _: &RowDown, _, cx| {
+                    this.move_cursor(this.line_step(), false, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &RowLeft, _, cx| this.move_sideways(false, false, cx)))
+            .on_action(cx.listener(|this, _: &RowRight, _, cx| this.move_sideways(true, false, cx)))
+            .on_action(
+                cx.listener(|this, _: &ExtendLeft, _, cx| this.move_sideways(false, true, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ExtendRight, _, cx| this.move_sideways(true, true, cx)),
+            )
+            .on_action(cx.listener(|this, _: &RowPageUp, _, cx| {
+                this.move_cursor(-this.page_step(), false, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RowPageDown, _, cx| {
+                this.move_cursor(this.page_step(), false, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &RowFirst, _, cx| {
                     this.move_cursor(isize::MIN / 2, false, cx)
@@ -442,14 +527,18 @@ impl Chooser {
             .on_action(
                 cx.listener(|this, _: &RowLast, _, cx| this.move_cursor(isize::MAX / 2, false, cx)),
             )
-            .on_action(cx.listener(|this, _: &ExtendUp, _, cx| this.move_cursor(-1, true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendDown, _, cx| this.move_cursor(1, true, cx)))
-            .on_action(
-                cx.listener(|this, _: &ExtendPageUp, _, cx| this.move_cursor(-PAGE, true, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ExtendPageDown, _, cx| this.move_cursor(PAGE, true, cx)),
-            )
+            .on_action(cx.listener(|this, _: &ExtendUp, _, cx| {
+                this.move_cursor(-this.line_step(), true, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ExtendDown, _, cx| {
+                this.move_cursor(this.line_step(), true, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ExtendPageUp, _, cx| {
+                this.move_cursor(-this.page_step(), true, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ExtendPageDown, _, cx| {
+                this.move_cursor(this.page_step(), true, cx)
+            }))
             .on_action(cx.listener(|this, _: &ExtendFirst, _, cx| {
                 this.move_cursor(isize::MIN / 2, true, cx)
             }))
@@ -472,7 +561,7 @@ impl Chooser {
                     this.type_ahead(text, window, cx);
                 }
             }))
-            .child(self.list_header(t, cx))
+            .when(!self.grid, |list| list.child(self.list_header(t, cx)))
             .child(body)
             .into_any_element()
     }
@@ -514,7 +603,7 @@ impl Chooser {
             .border_b_1()
             .border_color(t.border)
             // Room for the icon that starts each row.
-            .child(div().w(px(18.0)).flex_none())
+            .child(div().w(px(ROW_ICON)).flex_none())
             .child(
                 cell(SortKey::Name, t.label("column_name"), 0, cx)
                     .flex_1()
@@ -534,16 +623,25 @@ impl Chooser {
             .into_any_element()
     }
 
-    fn file_row(&mut self, row: usize, cx: &mut Context<Self>) -> AnyElement {
-        let t = Theme::get(cx);
-        let entry = self.entry(row).clone();
-        let selected = self.selected.contains(&entry.name);
-        let enabled = self.enabled(&entry);
-        let faded = entry.hidden || !enabled;
-        let (fg, muted) = (if faded { t.muted } else { t.fg }, t.muted);
-        let icon: AnyElement = match self.icon_for(&entry.mime) {
+    /// The icon of `entry`, or its preview when there is one: `size` pixels square.
+    fn visual(
+        &mut self,
+        entry: &Entry,
+        size: f32,
+        muted: gpui::Rgba,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(preview) = self.thumbnail(entry, window, cx) {
+            return img(preview)
+                .size(px(size))
+                .flex_none()
+                .object_fit(ObjectFit::Contain)
+                .into_any_element();
+        }
+        match self.icon_for(&entry.mime) {
             Some(path) => img(path)
-                .size(px(18.0))
+                .size(px(size.min(48.0)))
                 .flex_none()
                 .object_fit(ObjectFit::Contain)
                 .into_any_element(),
@@ -553,22 +651,55 @@ impl Chooser {
                 } else {
                     "files-file"
                 },
-                16.0,
+                size.min(48.0) * 0.8,
                 muted,
             )
             .into_any_element(),
-        };
+        }
+    }
+
+    fn file_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = Theme::get(cx);
+        let entry = self.entry(row).clone();
+        let selected = self.selected.contains(&entry.name);
+        let enabled = self.enabled(&entry);
+        let faded = entry.hidden || !enabled;
+        let (fg, muted) = (if faded { t.muted } else { t.fg }, t.muted);
+        let icon = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(ROW_ICON))
+            .child(self.visual(&entry, ROW_ICON, muted, window, cx));
         // uniform_list sizes its items to their content; the columns line up only at full width.
         widgets::row(("file", row), selected, &t)
             .w_full()
             .child(icon)
             .child(
                 div()
+                    .flex()
+                    .mirrored()
+                    .items_baseline()
+                    .gap_2()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .text_color(fg)
-                    .child(entry.label.clone()),
+                    .child(
+                        div()
+                            .flex_none()
+                            .max_w_full()
+                            .truncate()
+                            .text_color(fg)
+                            .child(entry.label.clone()),
+                    )
+                    // Recent files come from many folders: say which.
+                    .children(entry.recent.as_ref().map(|recent| {
+                        widgets::small(div())
+                            .min_w_0()
+                            .truncate()
+                            .text_color(muted)
+                            .child(recent.folder.clone())
+                    })),
             )
             .child(
                 widgets::small(div())
@@ -588,7 +719,79 @@ impl Chooser {
                     .flex_none()
                     .whitespace_nowrap()
                     .text_color(muted)
-                    .child(listing::format_modified(entry.modified)),
+                    .child(listing::format_modified(entry.shown_time())),
+            )
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.click_row(row, event.modifiers(), window, cx);
+                if event.click_count() >= 2 {
+                    this.activate_row(row, window, cx);
+                }
+            }))
+            .into_any_element()
+    }
+
+    /// One line of the grid: the files from `line * columns` on.
+    fn grid_line(
+        &mut self,
+        line: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let first = line * self.columns;
+        let last = (first + self.columns).min(self.rows.len());
+        let cells: Vec<AnyElement> = (first..last)
+            .map(|row| self.grid_cell(row, window, cx))
+            .collect();
+        div()
+            .flex()
+            .mirrored()
+            .w_full()
+            .h(sized(CELL_HEIGHT))
+            .children(cells)
+            .into_any_element()
+    }
+
+    /// A file of the grid: its preview with the name under it.
+    fn grid_cell(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = Theme::get(cx);
+        let entry = self.entry(row).clone();
+        let selected = self.selected.contains(&entry.name);
+        let faded = entry.hidden || !self.enabled(&entry);
+        let (hover, pressed) = (t.hover, t.active);
+        let scale = f32::from(window.rem_size()) / 16.0;
+        div()
+            .id(("file", row))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .p_1()
+            .w(sized(CELL_WIDTH))
+            .h(sized(CELL_HEIGHT))
+            .rounded_sm()
+            .cursor_pointer()
+            .when(selected, |d| d.bg(t.active))
+            .when(!selected, move |d| {
+                d.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed))
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(sized(CELL_PREVIEW))
+                    .child(self.visual(&entry, CELL_PREVIEW * scale, t.muted, window, cx)),
+            )
+            .child(
+                widgets::small(div())
+                    .w_full()
+                    .overflow_hidden()
+                    .line_clamp(2)
+                    .text_center()
+                    .text_color(if faded { t.muted } else { t.fg })
+                    .child(entry.label.clone()),
             )
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.click_row(row, event.modifiers(), window, cx);
@@ -808,15 +1011,11 @@ impl Chooser {
                 cx.listener(move |this, _, _, cx| this.toggle_menu(menu, cx)),
             );
         div().relative().flex_none().child(button).when(open, |d| {
-            d.child(
-                deferred(
-                    anchored()
-                        .anchor(Anchor::BottomLeft)
-                        .offset(point(px(0.), px(-4.)))
-                        .child(self.menu_list(id, menu, &items, selected, t, cx)),
-                )
-                .priority(1),
-            )
+            d.child(widgets::popover(
+                self.menu_list(id, menu, &items, selected, t, cx),
+                widgets::Opens::Above,
+                px(-4.),
+            ))
         })
     }
 

@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Paturēt abus"
   decimal_point: ","
   modified_format: "%{day}.%{month}.%{year} %{hour}:%{minute}"
+  recent: "Nesenie"
+  empty_recent: "Nav nesenu failu"
+  network_share: "%{share} serverī %{server}"
+  view_grid: "Rādīt kā režģi"
+  view_list: "Rādīt kā sarakstu"

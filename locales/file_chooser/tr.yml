@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "İkisini de tut"
   decimal_point: ","
   modified_format: "%{day}.%{month}.%{year} %{hour}:%{minute}"
+  recent: "Son kullanılanlar"
+  empty_recent: "Son kullanılan dosya yok"
+  network_share: "%{server} üzerindeki %{share}"
+  view_grid: "Izgara olarak göster"
+  view_list: "Liste olarak göster"

@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Задржи обе"
   decimal_point: ","
   modified_format: "%{day}.%{month}.%{year}. %{hour}:%{minute}"
+  recent: "Недавно"
+  empty_recent: "Нема недавних датотека"
+  network_share: "%{share} на %{server}"
+  view_grid: "Прикажи као мрежу"
+  view_list: "Прикажи као листу"

@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Conserva'ls tots dos"
   decimal_point: ","
   modified_format: "%{day}/%{month}/%{year} %{hour}:%{minute}"
+  recent: "Recents"
+  empty_recent: "No hi ha fitxers recents"
+  network_share: "%{share} a %{server}"
+  view_grid: "Mostra en quadrícula"
+  view_list: "Mostra en llista"

@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "שמור את שניהם"
   decimal_point: "."
   modified_format: "%{day}.%{month}.%{year} %{hour}:%{minute}"
+  recent: "אחרונים"
+  empty_recent: "אין קבצים אחרונים"
+  network_share: "%{share} ב-%{server}"
+  view_grid: "הצג כרשת"
+  view_list: "הצג כרשימה"

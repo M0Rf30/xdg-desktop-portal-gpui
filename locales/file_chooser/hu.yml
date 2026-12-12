@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Mindkettő megtartása"
   decimal_point: ","
   modified_format: "%{year}. %{month}. %{day}. %{hour}:%{minute}"
+  recent: "Legutóbbiak"
+  empty_recent: "Nincsenek legutóbbi fájlok"
+  network_share: "%{share} a(z) %{server} kiszolgálón"
+  view_grid: "Megjelenítés rácsként"
+  view_list: "Megjelenítés listaként"

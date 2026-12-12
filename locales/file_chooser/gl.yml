@@ -42,3 +42,8 @@ file_chooser:
   keep_both: "Manter ambos"
   decimal_point: ","
   modified_format: "%{day}/%{month}/%{year} %{hour}:%{minute}"
+  recent: "Recentes"
+  empty_recent: "Non hai ficheiros recentes"
+  network_share: "%{share} en %{server}"
+  view_grid: "Amosar como cuadrícula"
+  view_list: "Amosar como lista"
