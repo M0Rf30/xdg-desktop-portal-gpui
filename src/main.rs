@@ -5,13 +5,18 @@
 //! needs a window is handed to the GPUI main thread through [`bridge::Ui`].
 
 mod bridge;
+mod capture;
+mod compositor;
 mod config;
 mod data_control;
 mod desktop;
 mod dialog;
 mod eis;
 mod i18n;
+mod idle_inhibit;
 mod input;
+mod outputs;
+mod pipewire_stream;
 
 // Translations from locales/*.yml, compiled in; English is the fallback for missing keys.
 rust_i18n::i18n!("locales", fallback = "en");
@@ -44,7 +49,9 @@ Options:
   -h, --help      show this help
   --version       show the version
 
-Run by the niri binds of the GlobalShortcuts portal, not by hand:
+Run by the compositor binds of the GlobalShortcuts portal (the niri bind
+file, or the binds the portal sends to sway and Hyprland), not by hand.
+Arguments the portal could not pass as they are come hex-encoded after '=':
   --activate APP SHORTCUT    tell the running portal that the key of SHORTCUT
                              of the application APP was pressed
   --deactivate APP SHORTCUT  the same for the key being released
