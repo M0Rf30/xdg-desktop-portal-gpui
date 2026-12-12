@@ -6,6 +6,11 @@
 //! `org.freedesktop.appearance`; its palette, fonts, text scale and cursor are published as
 //! `io.github.m0rf30.Palette` and derived `org.gnome.desktop.interface` keys.
 //!
+//! Where Mandara says nothing (no Mandara, or a value it does not configure) the desktop-neutral
+//! settings files fill in: GTK's `gtk-4.0/settings.ini` and `gtk-3.0/settings.ini`, and KDE's
+//! `kdeglobals`. Precedence, value by value: the user's file, then Mandara, then those files,
+//! then "no preference".
+//!
 //! Everything is combined into one immutable [`Snapshot`]. A watcher thread reloads it when any
 //! source changes (debounced), keeps the last good user file when the new text does not parse,
 //! and wakes the followers registered with [`follow`] once the D-Bus connection is known.
@@ -89,6 +94,15 @@ impl Lockdown {
 pub struct Snapshot {
     pub settings: Namespaces,
     pub lockdown: Lockdown,
+    pub wallpaper: WallpaperConfig,
+}
+
+/// The `[wallpaper]` table: the user's own commands for setting the picture, as argument
+/// vectors in which `{path}` stands for the picture. They run without a shell.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WallpaperConfig {
+    pub command: Option<Vec<String>>,
+    pub lock_command: Option<Vec<String>>,
 }
 
 /// The current snapshot.
@@ -179,14 +193,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The user's file; every `Option` is a value they may leave to the desktop.
 #[derive(Clone, Debug, PartialEq)]
 struct UserConfig {
-    /// `false` ignores Mandara: unset values fall back to "no preference".
+    /// `false` ignores Mandara.
     follow_mandara: bool,
+    /// `false` ignores the GTK and KDE settings files.
+    follow_desktop: bool,
     color_scheme: Option<u32>,
     accent: Option<[f64; 3]>,
     contrast: Option<u32>,
     reduced_motion: Option<u32>,
     extra: Namespaces,
     lockdown: Lockdown,
+    wallpaper: WallpaperConfig,
 }
 
 impl Default for UserConfig {
@@ -194,12 +211,14 @@ impl Default for UserConfig {
     fn default() -> Self {
         Self {
             follow_mandara: true,
+            follow_desktop: true,
             color_scheme: None,
             accent: None,
             contrast: None,
             reduced_motion: None,
             extra: Namespaces::new(),
             lockdown: Lockdown::default(),
+            wallpaper: WallpaperConfig::default(),
         }
     }
 }
@@ -214,6 +233,7 @@ fn parse_user(text: &str) -> Result<UserConfig, String> {
             "appearance" => parse_appearance(as_table(section, value)?, &mut user)?,
             "settings" => parse_settings(as_table(section, value)?, &mut user)?,
             "lockdown" => parse_lockdown(as_table(section, value)?, &mut user)?,
+            "wallpaper" => parse_wallpaper(as_table(section, value)?, &mut user)?,
             other => log::warn!("config: ignoring unknown section [{other}]"),
         }
     }
@@ -233,6 +253,11 @@ fn parse_appearance(table: &toml::Table, user: &mut UserConfig) -> Result<(), St
                 user.follow_mandara = value
                     .as_bool()
                     .ok_or("`appearance.follow-mandara` must be true or false")?;
+            }
+            "follow-desktop" => {
+                user.follow_desktop = value
+                    .as_bool()
+                    .ok_or("`appearance.follow-desktop` must be true or false")?;
             }
             "color-scheme" => user.color_scheme = color_scheme(value)?,
             "accent-color" => user.accent = accent(value)?,
@@ -343,6 +368,44 @@ fn parse_lockdown(table: &toml::Table, user: &mut UserConfig) -> Result<(), Stri
             .ok_or_else(|| format!("`lockdown.{key}` must be true or false"))?;
     }
     Ok(())
+}
+
+fn parse_wallpaper(table: &toml::Table, user: &mut UserConfig) -> Result<(), String> {
+    for (key, value) in table {
+        match key.as_str() {
+            "command" => user.wallpaper.command = Some(wallpaper_command(key, value)?),
+            "lock-command" => user.wallpaper.lock_command = Some(wallpaper_command(key, value)?),
+            other => log::warn!("config: ignoring unknown key `wallpaper.{other}`"),
+        }
+    }
+    Ok(())
+}
+
+/// An argument vector with at least one `{path}` in its arguments (not in the program).
+fn wallpaper_command(key: &str, value: &toml::Value) -> Result<Vec<String>, String> {
+    let bad = || {
+        format!(
+            "`wallpaper.{key}` must be an array of strings, the program first and `{{path}}` in \
+             at least one argument"
+        )
+    };
+    let argv: Vec<String> = value
+        .as_array()
+        .ok_or_else(bad)?
+        .iter()
+        .map(|a| a.as_str().map(str::to_owned))
+        .collect::<Option<_>>()
+        .ok_or_else(bad)?;
+    match argv.split_first() {
+        Some((program, args))
+            if !program.is_empty()
+                && !program.contains("{path}")
+                && args.iter().any(|a| a.contains("{path}")) =>
+        {
+            Ok(argv)
+        }
+        _ => Err(bad()),
+    }
 }
 
 /// Maps a TOML value to the D-Bus type a toolkit expects: strings `s`, integers `i` (`x` when
@@ -565,6 +628,152 @@ fn accent_from_kdl(text: &str) -> Option<[f64; 3]> {
     hex_color(rest.split('"').next()?)
 }
 
+// --- GTK and KDE settings files ---------------------------------------------------------------
+
+/// What the desktop-neutral settings files say. `None` means they say nothing.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Desktop {
+    scheme: Option<u32>,
+    reduce_motion: Option<bool>,
+    accent: Option<[f64; 3]>,
+    gtk_theme: Option<String>,
+    icon_theme: Option<String>,
+    font_name: Option<String>,
+    cursor_theme: Option<String>,
+    cursor_size: Option<i32>,
+}
+
+impl Desktop {
+    /// `self` with every value it lacks taken from `other`.
+    fn or(self, other: Desktop) -> Desktop {
+        Desktop {
+            scheme: self.scheme.or(other.scheme),
+            reduce_motion: self.reduce_motion.or(other.reduce_motion),
+            accent: self.accent.or(other.accent),
+            gtk_theme: self.gtk_theme.or(other.gtk_theme),
+            icon_theme: self.icon_theme.or(other.icon_theme),
+            font_name: self.font_name.or(other.font_name),
+            cursor_theme: self.cursor_theme.or(other.cursor_theme),
+            cursor_size: self.cursor_size.or(other.cursor_size),
+        }
+    }
+}
+
+/// The groups of a desktop-entry style file (`settings.ini`, `kdeglobals`): `group -> key ->
+/// value`. A key repeated in a group keeps its last value.
+type Ini = BTreeMap<String, BTreeMap<String, String>>;
+
+fn parse_ini(text: &str) -> Ini {
+    let mut ini = Ini::new();
+    let mut group = String::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with(['#', ';']) {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix('[') {
+            group = name.strip_suffix(']').unwrap_or(name).to_owned();
+        } else if let Some((key, value)) = line.split_once('=') {
+            ini.entry(group.clone())
+                .or_default()
+                .insert(key.trim().to_owned(), value.trim().to_owned());
+        }
+    }
+    ini
+}
+
+/// A boolean as GTK and KDE write it.
+fn ini_bool(value: &str) -> Option<bool> {
+    match value.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// A non-empty value, with the quotes some tools put around strings removed.
+fn ini_text(value: &str) -> Option<String> {
+    let value = value.trim().trim_matches('"').trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+/// The `[Settings]` of `gtk-4.0/settings.ini` over those of `gtk-3.0/settings.ini`, key by key.
+fn parse_gtk(gtk4: Option<&str>, gtk3: Option<&str>) -> Desktop {
+    let mut settings: BTreeMap<String, String> = BTreeMap::new();
+    for text in [gtk3, gtk4].into_iter().flatten() {
+        if let Some(group) = parse_ini(text).remove("Settings") {
+            settings.extend(group);
+        }
+    }
+    let text = |key: &str| settings.get(key).and_then(|v| ini_text(v));
+    let theme = text("gtk-theme-name");
+    let dark_theme = theme.as_deref().is_some_and(|name| {
+        let name = name.to_ascii_lowercase();
+        name.ends_with("-dark") || name.ends_with(":dark")
+    });
+    let prefers_dark = settings
+        .get("gtk-application-prefer-dark-theme")
+        .and_then(|v| ini_bool(v))
+        .unwrap_or(false);
+    Desktop {
+        scheme: (prefers_dark || dark_theme).then_some(1),
+        reduce_motion: settings
+            .get("gtk-enable-animations")
+            .and_then(|v| ini_bool(v))
+            .and_then(|enabled| (!enabled).then_some(true)),
+        accent: None,
+        gtk_theme: theme,
+        icon_theme: text("gtk-icon-theme-name"),
+        font_name: text("gtk-font-name"),
+        cursor_theme: text("gtk-cursor-theme-name"),
+        cursor_size: settings
+            .get("gtk-cursor-theme-size")
+            .and_then(|v| v.parse().ok())
+            .filter(|n| *n > 0),
+    }
+}
+
+/// `r,g,b` (0-255) as sRGB channels in `[0, 1]`.
+fn rgb_triplet(value: &str) -> Option<[f64; 3]> {
+    let channels: Vec<f64> = value
+        .split(',')
+        .map(|c| c.trim().parse::<u8>().ok().map(|c| f64::from(c) / 255.0))
+        .collect::<Option<_>>()?;
+    match channels[..] {
+        [r, g, b] => Some([r, g, b]),
+        _ => None,
+    }
+}
+
+/// What `kdeglobals` says: the scheme from the colours of the applied colour scheme (else
+/// from "dark" in its name), Plasma's accent colour, and animations switched off.
+fn parse_kde(text: &str) -> Desktop {
+    let ini = parse_ini(text);
+    let value = |group: &str, key: &str| ini.get(group)?.get(key).map(String::as_str);
+    let background = value("Colors:Window", "BackgroundNormal").and_then(rgb_triplet);
+    let scheme = match background {
+        Some([r, g, b]) => {
+            let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            Some(if luminance < 0.5 { 1 } else { 2 })
+        }
+        None => value("General", "ColorScheme")
+            .is_some_and(|name| name.to_ascii_lowercase().contains("dark"))
+            .then_some(1),
+    };
+    Desktop {
+        scheme,
+        reduce_motion: value("KDE", "AnimationDurationFactor")
+            .and_then(|v| v.parse::<f64>().ok())
+            .and_then(|factor| (factor == 0.0).then_some(true)),
+        accent: value("General", "AccentColor").and_then(rgb_triplet),
+        ..Desktop::default()
+    }
+}
+
+/// Combines the two sources; the files of the running desktop win when it is Plasma.
+fn merge_desktop(gtk: Desktop, kde: Desktop, kde_first: bool) -> Desktop {
+    if kde_first { kde.or(gtk) } else { gtk.or(kde) }
+}
+
 /// Where every source lives, derived from `$XDG_CONFIG_HOME`.
 struct Paths {
     home: PathBuf,
@@ -572,6 +781,9 @@ struct Paths {
     mandara_config: PathBuf,
     mandara_css: PathBuf,
     mandara_kdl: PathBuf,
+    gtk4: PathBuf,
+    gtk3: PathBuf,
+    kdeglobals: PathBuf,
 }
 
 impl Paths {
@@ -586,16 +798,22 @@ impl Paths {
             mandara_config: home.join("mandara/config.toml"),
             mandara_css: home.join("gtk-4.0/mandara-colors.css"),
             mandara_kdl: home.join("mandara/generated/niri.kdl"),
+            gtk4: home.join("gtk-4.0/settings.ini"),
+            gtk3: home.join("gtk-3.0/settings.ini"),
+            kdeglobals: home.join("kdeglobals"),
             home,
         }
     }
 
-    fn files(&self) -> [&Path; 4] {
+    fn files(&self) -> [&Path; 7] {
         [
             &self.user,
             &self.mandara_config,
             &self.mandara_css,
             &self.mandara_kdl,
+            &self.gtk4,
+            &self.gtk3,
+            &self.kdeglobals,
         ]
     }
 
@@ -642,14 +860,6 @@ impl Paths {
             }
             Err(_) => {}
         }
-        mandara.cursor_theme = mandara
-            .cursor_theme
-            .take()
-            .or_else(|| env_text("XCURSOR_THEME"));
-        mandara.cursor_size = mandara
-            .cursor_size
-            .take()
-            .or_else(|| env_text("XCURSOR_SIZE")?.parse().ok().filter(|n| *n > 0));
         let css = read(&self.mandara_css).ok().flatten();
         let kdl = read(&self.mandara_kdl).ok().flatten();
         match css.as_deref() {
@@ -667,6 +877,24 @@ impl Paths {
             .and_then(accent_from_css)
             .or_else(|| kdl.as_deref().and_then(accent_from_kdl));
         mandara
+    }
+}
+
+impl Paths {
+    /// Reads the GTK and KDE settings files and the cursor variables of this process. A file
+    /// that cannot be read says nothing.
+    fn load_desktop(&self) -> Desktop {
+        let text = |path: &Path| read(path).ok().flatten();
+        let gtk = parse_gtk(text(&self.gtk4).as_deref(), text(&self.gtk3).as_deref());
+        let kde = parse_kde(&text(&self.kdeglobals).unwrap_or_default());
+        let kde_first = env_text("XDG_CURRENT_DESKTOP")
+            .is_some_and(|d| d.split(':').any(|d| d.eq_ignore_ascii_case("kde")));
+        let mut desktop = merge_desktop(gtk, kde, kde_first);
+        desktop.cursor_theme = desktop.cursor_theme.or_else(|| env_text("XCURSOR_THEME"));
+        desktop.cursor_size = desktop
+            .cursor_size
+            .or_else(|| env_text("XCURSOR_SIZE")?.parse().ok().filter(|n| *n > 0));
+        desktop
     }
 }
 
@@ -700,6 +928,24 @@ fn interface_of(mandara: &Mandara) -> BTreeMap<String, Variant<'static>> {
     keys
 }
 
+/// The `org.gnome.desktop.interface` keys the GTK and KDE files give.
+fn desktop_interface(desktop: &Desktop) -> BTreeMap<String, Variant<'static>> {
+    let mut keys = BTreeMap::new();
+    let mut put = |key: &str, value: Option<&String>| {
+        if let Some(value) = value {
+            keys.insert(key.to_owned(), Variant::from(value.clone()));
+        }
+    };
+    put("gtk-theme", desktop.gtk_theme.as_ref());
+    put("icon-theme", desktop.icon_theme.as_ref());
+    put("font-name", desktop.font_name.as_ref());
+    put("cursor-theme", desktop.cursor_theme.as_ref());
+    if let Some(size) = desktop.cursor_size {
+        keys.insert("cursor-size".to_owned(), Variant::from(size));
+    }
+    keys
+}
+
 /// The file's text, or `None` when it does not exist.
 fn read(path: &Path) -> io::Result<Option<String>> {
     match fs::read_to_string(path) {
@@ -712,10 +958,11 @@ fn read(path: &Path) -> io::Result<Option<String>> {
     }
 }
 
-/// Combines the user's file with Mandara's state. A value the user sets wins; the rest follows
-/// Mandara (unless told not to) and otherwise means "no preference". An unset accent is
-/// published as `(-1, -1, -1)`, which the specification defines as "no accent".
-fn compose(user: &UserConfig, mandara: &Mandara) -> Snapshot {
+/// Combines the user's file with Mandara's state and the GTK and KDE files. A value the user
+/// sets wins, then Mandara's (unless told not to), then the settings files' (unless told not
+/// to), and otherwise it means "no preference". An unset accent is published as
+/// `(-1, -1, -1)`, which the specification defines as "no accent".
+fn compose(user: &UserConfig, mandara: &Mandara, desktop: &Desktop) -> Snapshot {
     let flag_of = |value: Option<bool>| value.map(u32::from);
     let (scheme, accent, contrast, motion) = if user.follow_mandara {
         (
@@ -727,26 +974,41 @@ fn compose(user: &UserConfig, mandara: &Mandara) -> Snapshot {
     } else {
         (None, None, None, None)
     };
+    let (scheme, accent, motion) = if user.follow_desktop {
+        (
+            scheme.or(desktop.scheme),
+            accent.or(desktop.accent),
+            motion.or(flag_of(desktop.reduce_motion)),
+        )
+    } else {
+        (scheme, accent, motion)
+    };
     let [r, g, b] = user.accent.or(accent).unwrap_or([-1.0; 3]);
 
     // Derived namespaces first; the user's `[settings]` win per key.
     let mut settings = Namespaces::new();
+    let mut interface = BTreeMap::new();
     if user.follow_mandara {
-        let interface = interface_of(mandara);
-        if !interface.is_empty() {
-            settings.insert(INTERFACE.to_owned(), interface);
+        interface = interface_of(mandara);
+    }
+    if user.follow_desktop {
+        for (key, value) in desktop_interface(desktop) {
+            interface.entry(key).or_insert(value);
         }
-        if !mandara.palette.is_empty() {
-            let mut palette: BTreeMap<String, Variant<'static>> = mandara
-                .palette
-                .iter()
-                .map(|(key, value)| ((*key).to_owned(), Variant::from(value.clone())))
-                .collect();
-            if let Some(name) = &mandara.palette_name {
-                palette.insert("name".to_owned(), Variant::from(name.clone()));
-            }
-            settings.insert(PALETTE.to_owned(), palette);
+    }
+    if !interface.is_empty() {
+        settings.insert(INTERFACE.to_owned(), interface);
+    }
+    if user.follow_mandara && !mandara.palette.is_empty() {
+        let mut palette: BTreeMap<String, Variant<'static>> = mandara
+            .palette
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), Variant::from(value.clone())))
+            .collect();
+        if let Some(name) = &mandara.palette_name {
+            palette.insert("name".to_owned(), Variant::from(name.clone()));
         }
+        settings.insert(PALETTE.to_owned(), palette);
     }
     for (namespace, keys) in &user.extra {
         settings
@@ -775,6 +1037,7 @@ fn compose(user: &UserConfig, mandara: &Mandara) -> Snapshot {
     Snapshot {
         settings,
         lockdown: user.lockdown,
+        wallpaper: user.wallpaper.clone(),
     }
 }
 
@@ -786,6 +1049,7 @@ struct State {
     user_text: Option<String>,
     user: UserConfig,
     mandara: Mandara,
+    desktop: Desktop,
     subscribers: Vec<mpsc::UnboundedSender<()>>,
 }
 
@@ -820,7 +1084,8 @@ impl Hub {
             state.user_text = text;
         }
         state.mandara = self.paths.load_mandara(&state.mandara);
-        let snapshot = compose(&state.user, &state.mandara);
+        state.desktop = self.paths.load_desktop();
+        let snapshot = compose(&state.user, &state.mandara, &state.desktop);
         if snapshot == *state.snapshot {
             return;
         }
@@ -837,6 +1102,7 @@ static HUB: LazyLock<Hub> = LazyLock::new(|| {
             user_text: None,
             user: UserConfig::default(),
             mandara: Mandara::default(),
+            desktop: Desktop::default(),
             subscribers: Vec::new(),
         }),
         attach: Mutex::new(Attach::default()),
@@ -1007,7 +1273,7 @@ mod tests {
         };
         let appearance = |s: &Snapshot, key: &str| s.settings[APPEARANCE][key].clone();
 
-        let auto = compose(&parse_user("").unwrap(), &mandara);
+        let auto = compose(&parse_user("").unwrap(), &mandara, &Desktop::default());
         assert_eq!(appearance(&auto, "color-scheme"), Variant::from(1u32));
         assert_eq!(appearance(&auto, "contrast"), Variant::from(1u32));
         assert_eq!(appearance(&auto, "reduced-motion"), Variant::from(0u32));
@@ -1020,6 +1286,7 @@ mod tests {
             &parse_user("[appearance]\ncolor-scheme = \"light\"\naccent-color = [0, 1, 0]")
                 .unwrap(),
             &mandara,
+            &Desktop::default(),
         );
         assert_eq!(appearance(&set, "color-scheme"), Variant::from(2u32));
         assert_eq!(
@@ -1035,7 +1302,7 @@ mod tests {
             scheme: Some(2),
             ..Mandara::default()
         };
-        let snapshot = compose(&UserConfig::default(), &mandara);
+        let snapshot = compose(&UserConfig::default(), &mandara, &Desktop::default());
         assert_eq!(
             snapshot.settings[APPEARANCE]["color-scheme"],
             Variant::from(2u32)
@@ -1050,7 +1317,7 @@ mod tests {
             scheme: Some(1),
             ..Mandara::default()
         };
-        let snapshot = compose(&user, &mandara);
+        let snapshot = compose(&user, &mandara, &Desktop::default());
         assert_eq!(
             snapshot.settings[APPEARANCE]["color-scheme"],
             Variant::from(0u32)
@@ -1135,7 +1402,7 @@ mod tests {
 
     #[test]
     fn publishes_the_palette_and_derived_interface_keys() {
-        let snapshot = compose(&UserConfig::default(), &themed());
+        let snapshot = compose(&UserConfig::default(), &themed(), &Desktop::default());
         let interface = &snapshot.settings[INTERFACE];
         assert_eq!(interface["text-scaling-factor"], Variant::from(1.25f64));
         assert_eq!(interface["font-name"], Variant::from("Inter 11".to_owned()));
@@ -1160,7 +1427,7 @@ mod tests {
              [settings.\"org.gnome.desktop.interface\"]\nfont-name = \"Cantarell 10\"\n",
         )
         .unwrap();
-        let snapshot = compose(&user, &themed());
+        let snapshot = compose(&user, &themed(), &Desktop::default());
         assert_eq!(
             snapshot.settings[PALETTE]["bg"],
             Variant::from("#000000".to_owned())
@@ -1184,10 +1451,214 @@ mod tests {
              [settings.\"org.gnome.desktop.interface\"]\ncursor-size = 48\n",
         )
         .unwrap();
-        let snapshot = compose(&user, &themed());
+        let snapshot = compose(&user, &themed(), &Desktop::default());
         assert!(!snapshot.settings.contains_key(PALETTE));
         let interface = &snapshot.settings[INTERFACE];
         assert_eq!(interface.len(), 1);
         assert_eq!(interface["cursor-size"], Variant::from(48i32));
+    }
+
+    const GTK4: &str = "# comment\n[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-font-name = Inter 11\n\
+        gtk-cursor-theme-name=Bibata\ngtk-cursor-theme-size=32\ngtk-icon-theme-name=Papirus\n\
+        gtk-enable-animations=false\n";
+
+    #[test]
+    fn gtk_settings_give_appearance_and_interface_keys() {
+        let gtk = parse_gtk(Some(GTK4), None);
+        assert_eq!(gtk.scheme, Some(1));
+        assert_eq!(gtk.reduce_motion, Some(true));
+        assert_eq!(gtk.gtk_theme.as_deref(), Some("Adwaita-dark"));
+        assert_eq!(gtk.font_name.as_deref(), Some("Inter 11"));
+        assert_eq!(gtk.cursor_theme.as_deref(), Some("Bibata"));
+        assert_eq!(gtk.cursor_size, Some(32));
+        assert_eq!(gtk.icon_theme.as_deref(), Some("Papirus"));
+    }
+
+    #[test]
+    fn gtk_dark_is_read_from_the_flag_or_the_theme_name() {
+        let scheme = |text| parse_gtk(Some(text), None).scheme;
+        assert_eq!(
+            scheme("[Settings]\ngtk-application-prefer-dark-theme=1"),
+            Some(1)
+        );
+        assert_eq!(
+            scheme("[Settings]\ngtk-application-prefer-dark-theme=true"),
+            Some(1)
+        );
+        assert_eq!(scheme("[Settings]\ngtk-theme-name=Orchis:dark"), Some(1));
+        assert_eq!(
+            scheme("[Settings]\ngtk-theme-name=Catppuccin-Mocha-Dark"),
+            Some(1)
+        );
+        assert_eq!(scheme("[Settings]\ngtk-theme-name=Adwaita"), None);
+        assert_eq!(
+            scheme("[Settings]\ngtk-application-prefer-dark-theme=0"),
+            None
+        );
+        assert_eq!(scheme("[Other]\ngtk-theme-name=Adwaita-dark"), None);
+        assert_eq!(parse_gtk(None, None), Desktop::default());
+    }
+
+    #[test]
+    fn gtk_4_wins_over_gtk_3_key_by_key() {
+        let gtk = parse_gtk(
+            Some("[Settings]\ngtk-font-name=Inter 11\n"),
+            Some(
+                "[Settings]\ngtk-font-name=Sans 10\ngtk-icon-theme-name=Papirus\ngtk-cursor-theme-size=0\n",
+            ),
+        );
+        assert_eq!(gtk.font_name.as_deref(), Some("Inter 11"));
+        assert_eq!(gtk.icon_theme.as_deref(), Some("Papirus"));
+        assert_eq!(gtk.cursor_size, None);
+    }
+
+    const KDEGLOBALS: &str = "[$Version]\nupdate_info=x.upd\n\n[General]\nColorScheme=BreezeLight\n\
+        AccentColor=61,174,233\n\n[KDE]\nAnimationDurationFactor=0\n\n\
+        [Colors:Window]\nBackgroundNormal=35,38,39\n";
+
+    #[test]
+    fn kdeglobals_gives_scheme_accent_and_motion() {
+        let kde = parse_kde(KDEGLOBALS);
+        // The window colour wins over what the scheme is called.
+        assert_eq!(kde.scheme, Some(1));
+        assert_eq!(kde.reduce_motion, Some(true));
+        assert_eq!(
+            kde.accent,
+            Some([61.0 / 255.0, 174.0 / 255.0, 233.0 / 255.0])
+        );
+
+        let light = parse_kde("[Colors:Window]\nBackgroundNormal=239,240,241\n");
+        assert_eq!(light.scheme, Some(2));
+        assert_eq!(light.reduce_motion, None);
+        let named = |name: &str| parse_kde(&format!("[General]\nColorScheme={name}\n")).scheme;
+        assert_eq!(named("BreezeDark"), Some(1));
+        assert_eq!(named("Breeze"), None);
+        assert_eq!(
+            parse_kde("[KDE]\nAnimationDurationFactor=0.5\n").reduce_motion,
+            None
+        );
+        assert_eq!(parse_kde("[General]\nAccentColor=300,1,1\n").accent, None);
+    }
+
+    #[test]
+    fn plasma_prefers_kdeglobals_and_others_gtk() {
+        let gtk = parse_gtk(
+            Some("[Settings]\ngtk-application-prefer-dark-theme=1\n"),
+            None,
+        );
+        let kde = parse_kde("[Colors:Window]\nBackgroundNormal=239,240,241\n");
+        assert_eq!(
+            merge_desktop(gtk.clone(), kde.clone(), true).scheme,
+            Some(2)
+        );
+        assert_eq!(
+            merge_desktop(gtk.clone(), kde.clone(), false).scheme,
+            Some(1)
+        );
+        let accent = parse_kde("[General]\nAccentColor=1,2,3\n");
+        assert!(merge_desktop(gtk, accent, false).accent.is_some());
+    }
+
+    fn appearance(snapshot: &Snapshot, key: &str) -> Variant<'static> {
+        snapshot.settings[APPEARANCE][key].clone()
+    }
+
+    #[test]
+    fn precedence_is_user_then_mandara_then_desktop_files() {
+        let desktop = Desktop {
+            scheme: Some(1),
+            reduce_motion: Some(true),
+            accent: Some([0.0, 0.0, 1.0]),
+            font_name: Some("Inter 11".into()),
+            cursor_size: Some(24),
+            ..Desktop::default()
+        };
+        let mandara = Mandara {
+            scheme: Some(2),
+            ui_font: Some("Cantarell".into()),
+            text_scale: Some(1.0),
+            ..Mandara::default()
+        };
+
+        // Mandara beats the files where it speaks, the files fill the rest.
+        let snapshot = compose(&UserConfig::default(), &mandara, &desktop);
+        assert_eq!(appearance(&snapshot, "color-scheme"), Variant::from(2u32));
+        assert_eq!(appearance(&snapshot, "reduced-motion"), Variant::from(1u32));
+        assert_eq!(
+            appearance(&snapshot, "accent-color"),
+            Variant::from((0.0f64, 0.0f64, 1.0f64))
+        );
+        let interface = &snapshot.settings[INTERFACE];
+        assert_eq!(
+            interface["font-name"],
+            Variant::from("Cantarell 11".to_owned())
+        );
+        assert_eq!(interface["cursor-size"], Variant::from(24i32));
+
+        // Without Mandara the files speak for themselves.
+        let alone = compose(&UserConfig::default(), &Mandara::default(), &desktop);
+        assert_eq!(appearance(&alone, "color-scheme"), Variant::from(1u32));
+        assert_eq!(
+            alone.settings[INTERFACE]["font-name"],
+            Variant::from("Inter 11".to_owned())
+        );
+
+        // The user's file beats both.
+        let user = parse_user(
+            "[appearance]\ncolor-scheme = \"light\"\nreduced-motion = false\n\
+             [settings.\"org.gnome.desktop.interface\"]\ncursor-size = 48\n",
+        )
+        .unwrap();
+        let set = compose(&user, &mandara, &desktop);
+        assert_eq!(appearance(&set, "color-scheme"), Variant::from(2u32));
+        assert_eq!(appearance(&set, "reduced-motion"), Variant::from(0u32));
+        assert_eq!(set.settings[INTERFACE]["cursor-size"], Variant::from(48i32));
+    }
+
+    #[test]
+    fn the_desktop_files_can_be_switched_off() {
+        let desktop = Desktop {
+            scheme: Some(1),
+            gtk_theme: Some("Adwaita-dark".into()),
+            ..Desktop::default()
+        };
+        let user = parse_user("[appearance]\nfollow-desktop = false").unwrap();
+        let snapshot = compose(&user, &Mandara::default(), &desktop);
+        assert_eq!(appearance(&snapshot, "color-scheme"), Variant::from(0u32));
+        assert!(!snapshot.settings.contains_key(INTERFACE));
+        assert!(parse_user("[appearance]\nfollow-desktop = \"no\"").is_err());
+    }
+
+    #[test]
+    fn parses_the_wallpaper_commands() {
+        let user = parse_user(
+            "[wallpaper]\ncommand = [\"swaybg-set\", \"-i\", \"{path}\"]\n\
+             lock-command = [\"lock-set\", \"--image={path}\"]\n",
+        )
+        .unwrap();
+        assert_eq!(
+            user.wallpaper.command.as_deref(),
+            Some(
+                &[
+                    "swaybg-set".to_owned(),
+                    "-i".to_owned(),
+                    "{path}".to_owned()
+                ][..]
+            )
+        );
+        assert_eq!(
+            compose(&user, &Mandara::default(), &Desktop::default()).wallpaper,
+            user.wallpaper
+        );
+        for bad in [
+            "[wallpaper]\ncommand = \"set {path}\"",
+            "[wallpaper]\ncommand = []",
+            "[wallpaper]\ncommand = [\"set\", \"x\"]",
+            "[wallpaper]\ncommand = [\"{path}\"]",
+            "[wallpaper]\ncommand = [\"set\", 3, \"{path}\"]",
+            "[wallpaper]\nlock-command = [\"\", \"{path}\"]",
+        ] {
+            assert!(parse_user(bad).is_err(), "accepted: {bad}");
+        }
     }
 }
