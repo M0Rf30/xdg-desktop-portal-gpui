@@ -12,6 +12,7 @@ global_shortcuts:
   clash: "Stessi tasti di “%{other}”"
   needs_modifier: Aggiungi Ctrl, Alt o Super a questo tasto
   missing_include: "niri non carica ancora il file delle scorciatoie, quindi questi tasti non funzioneranno. Aggiungi questa riga in fondo alla configurazione di niri:"
+  unusual_path: "%{compositor} non può essere istruito a eseguire %{path}, perché il percorso contiene spazi o caratteri speciali, quindi questi tasti non funzioneranno. Installa il portale in un percorso composto solo da lettere, cifre e . _ - /."
   copy: Copia
   copied: Copiata
   cancel: Annulla

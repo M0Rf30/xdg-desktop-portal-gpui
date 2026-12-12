@@ -1,15 +1,18 @@
 //! `org.freedesktop.impl.portal.GlobalShortcuts`: lets applications react to keys while
 //! another window has the focus.
 //!
-//! niri has no protocol for grabbing keys, so the shortcuts are binds in a file niri
-//! includes (see [`crate::shortcuts`]). A session owns the shortcuts its application bound;
-//! the bind file holds those of the live sessions and nothing else, so closing a session
-//! releases its keys. `BindShortcuts` asks the user for the keys with a dialog, only for
+//! No Wayland protocol grabs keys for an application, so the shortcuts are binds the
+//! compositor makes: a file niri includes, or binds sent at run time to sway and Hyprland
+//! (see [`crate::shortcuts`]). On any other compositor there is nothing to bind with, and
+//! `CreateSession` fails, which is what an application expects from a portal that cannot do
+//! this and makes it fall back to its own key handling. A session owns the shortcuts its
+//! application bound; the compositor holds the binds of the live sessions and nothing else,
+//! so closing a session releases its keys. `BindShortcuts` asks the user for the keys with a dialog, only for
 //! shortcut ids the application has not bound before; the choices are remembered per
 //! application, so the next session binds them again without a dialog. `ConfigureShortcuts`
 //! reopens the dialog for all of them.
 //!
-//! When a bind fires, the process niri spawns calls [`Activation`], which emits `Activated`
+//! When a bind fires, the process the compositor spawns calls [`Activation`], which emits `Activated`
 //! and `Deactivated` on the portal interface.
 
 use std::{
@@ -38,7 +41,7 @@ use crate::{
     shortcuts::{
         self, Bind, Mode,
         activation::{self, Event},
-        niri::{self, Niri},
+        backend::{Backend, Hint},
         store::{Saved, Store},
         trigger::Trigger,
     },
@@ -69,9 +72,9 @@ struct Shortcut {
     id: String,
     description: String,
     trigger: Option<Trigger>,
-    /// niri has the bind and applications will hear about it.
+    /// The compositor has the bind and applications will hear about it.
     bound: bool,
-    /// niri rejected the bind; it is not retried until the user binds again.
+    /// The compositor rejected the bind; it is not retried until the user binds again.
     refused: bool,
 }
 
@@ -120,8 +123,8 @@ struct Shared {
     /// In the order the sessions were created, which decides who keeps a contested key.
     sessions: Mutex<Vec<(OwnedObjectPath, SessionState)>>,
     store: Store,
-    niri: Niri,
-    /// Serializes updates of the bind file.
+    backend: Backend,
+    /// Serializes updates of the binds.
     sync: futures::lock::Mutex<()>,
     /// Set by the first call, for signals that come from the background.
     connection: OnceLock<Connection>,
@@ -160,7 +163,7 @@ impl Shared {
             .collect()
     }
 
-    /// Marks the shortcut behind `bind` as `bound`, or refused by niri.
+    /// Marks the shortcut behind `bind` as `bound`, or refused by the compositor.
     fn mark(&self, binds: &[Bind], bound: bool, refused: bool) {
         for (_, session) in self.sessions().iter_mut() {
             for shortcut in &mut session.shortcuts {
@@ -177,7 +180,7 @@ impl Shared {
         }
     }
 
-    /// Puts the binds of every live session into niri. Sessions other than `except` (whose
+    /// Puts the binds of every live session into the compositor. Sessions other than `except` (whose
     /// own request reports the outcome) hear of shortcuts that lost their key meanwhile.
     async fn apply(&self, except: Option<&OwnedObjectPath>) {
         let _guard = self.sync.lock().await;
@@ -200,12 +203,16 @@ impl Shared {
             wanted
         };
         let before = self.bound_state();
-        let (binds, lost) = niri::dedupe(wanted);
+        let (binds, lost) = shortcuts::dedupe(wanted);
         self.mark(&lost, false, false);
-        let refused = self.niri.set(binds).await;
+        let refused = self.backend.set(binds).await;
         self.mark(&refused, false, true);
         if !refused.is_empty() {
-            log::warn!("niri refused {} shortcut bind(s)", refused.len());
+            log::warn!(
+                "{} refused {} shortcut bind(s)",
+                self.backend.compositor().name(),
+                refused.len()
+            );
         }
         let after = self.bound_state();
         self.announce(&before, &after, except).await;
@@ -245,7 +252,8 @@ impl Shared {
         }
     }
 
-    /// niri refused binds on its own, after the request that wrote them was answered.
+    /// The compositor refused binds on its own, after the request that made them was
+    /// answered.
     async fn refused_later(&self, binds: Vec<Bind>) {
         let _guard = self.sync.lock().await;
         let before = self.bound_state();
@@ -263,6 +271,11 @@ impl Shared {
         event: Event,
         token: &str,
     ) {
+        let (app, shortcut) = (
+            self.backend.decode(app_id),
+            self.backend.decode(shortcut_id),
+        );
+        let (app_id, shortcut_id) = (&*app, &*shortcut);
         let targets: Vec<OwnedObjectPath> = self
             .sessions()
             .iter()
@@ -292,8 +305,9 @@ impl Shared {
             options
         };
         let timestamp = START.elapsed().as_millis() as u64;
-        // Without release binds a press is all niri tells, so the key goes up at once.
-        let tap = self.niri.mode() == Mode::Tap;
+        // Without release binds a press is all the compositor tells, so the key goes up at
+        // once.
+        let tap = self.backend.mode() == Mode::Tap;
         for handle in targets {
             let path = handle.as_ref();
             let result = match event {
@@ -334,17 +348,28 @@ pub struct Activation {
     shared: Arc<Shared>,
 }
 
-/// The two objects that share the sessions: the portal interface, and the one niri's binds
+/// The two objects that share the sessions: the portal interface, and the one the binds
 /// call.
 pub fn pair(ui: Ui) -> (Portal, Activation) {
     LazyLock::force(&START);
     ui.run(bind_keys);
-    let (niri, late) = Niri::start(shortcuts::file());
+    let (backend, late) = Backend::start();
+    if backend.available() {
+        log::info!(
+            "global shortcuts are bound on {}",
+            backend.compositor().name()
+        );
+    } else {
+        log::info!(
+            "global shortcuts are not available on {}: it has no backend for binding keys",
+            backend.compositor().name()
+        );
+    }
     let shared = Arc::new(Shared {
         ui,
         sessions: Mutex::new(Vec::new()),
         store: Store::new(Store::default_path()),
-        niri,
+        backend,
         sync: futures::lock::Mutex::new(()),
         connection: OnceLock::new(),
     });
@@ -423,23 +448,32 @@ fn listing(shortcuts: &[Shortcut]) -> Results {
 }
 
 impl Portal {
-    /// Shows the key assignment dialog for `rows`; `None` when the user cancelled it.
+    /// Shows the key assignment dialog for `rows`, a child of `parent_window`; `None` when the
+    /// user cancelled it.
     async fn ask(
         &self,
         app_id: &str,
+        parent_window: &str,
         rows: Vec<Row>,
         configure: bool,
-    ) -> Option<Vec<Option<Trigger>>> {
-        let app = (!app_id.is_empty()).then(|| desktop::app_info(app_id));
-        let include = unblock(|| niri::missing_include(&shortcuts::file())).await;
+    ) -> Result<Option<Vec<Option<Trigger>>>, dialog::Unavailable> {
+        let shared = self.shared.clone();
+        let app_id = app_id.to_owned();
+        // Desktop files and the icon theme are read from disk: not on the bus thread.
+        let (app, hint) = unblock(move || {
+            let app = (!app_id.is_empty()).then(|| desktop::app_info(&app_id));
+            (app, shared.backend.hint())
+        })
+        .await;
         let height =
-            (250.0 + 56.0 * rows.len() as f32 + if include.is_some() { 120.0 } else { 0.0 })
-                .min(640.0);
+            (250.0 + 56.0 * rows.len() as f32 + hint.as_ref().map_or(0.0, Hint::height)).min(640.0);
         let title = rust_i18n::t!("global_shortcuts.window_title").into_owned();
         dialog::show(
             &self.shared.ui,
-            dialog::Options::new(title, 560.0, height).resizable(),
-            move |reply, window, cx| Binder::new(app, rows, include, configure, reply, window, cx),
+            dialog::Options::new(title, 560.0, height)
+                .resizable()
+                .parent(parent_window),
+            move |reply, window, cx| Binder::new(app, rows, hint, configure, reply, window, cx),
         )
         .await
     }
@@ -503,6 +537,13 @@ impl Portal {
         _options: Dict,
     ) -> (u32, Results) {
         let _ = self.shared.connection.set(connection.clone());
+        if !self.shared.backend.available() {
+            log::warn!(
+                "{app_id} asked for global shortcuts, which cannot be bound on {}",
+                self.shared.backend.compositor().name()
+            );
+            return request::failed();
+        }
         let shared = self.shared.clone();
         let server = connection.object_server().clone();
         let work = async move {
@@ -542,7 +583,7 @@ impl Portal {
         handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         shortcuts: Vec<Listed>,
-        _parent_window: String,
+        parent_window: String,
         _options: Dict,
     ) -> (u32, Results) {
         let work = async {
@@ -567,8 +608,12 @@ impl Portal {
                     description: r.description.clone(),
                     trigger: r.preferred.clone(),
                 });
-                let Some(answers) = self.ask(&app_id, rows.collect(), false).await else {
-                    return request::cancelled();
+                let asked = self
+                    .ask(&app_id, &parent_window, rows.collect(), false)
+                    .await;
+                let answers = match dialog::answered(asked) {
+                    Ok(answers) => answers,
+                    Err(response) => return response,
                 };
                 for (r, trigger) in unknown.iter().zip(answers) {
                     chosen.insert(r.id.clone(), trigger);
@@ -629,7 +674,7 @@ impl Portal {
     async fn configure_shortcuts(
         &self,
         session_handle: OwnedObjectPath,
-        _parent_window: String,
+        parent_window: String,
         _options: Dict,
     ) {
         let Some((app_id, shortcuts)) = self
@@ -647,7 +692,7 @@ impl Portal {
             shared: self.shared.clone(),
         };
         std::thread::spawn(move || {
-            block_on(portal.configure(session_handle, app_id, shortcuts));
+            block_on(portal.configure(session_handle, app_id, parent_window, shortcuts));
         });
     }
 
@@ -679,7 +724,13 @@ impl Portal {
 
 impl Portal {
     /// The dialog behind `ConfigureShortcuts`, and what follows an answer.
-    async fn configure(&self, handle: OwnedObjectPath, app_id: String, shortcuts: Vec<Shortcut>) {
+    async fn configure(
+        &self,
+        handle: OwnedObjectPath,
+        app_id: String,
+        parent_window: String,
+        shortcuts: Vec<Shortcut>,
+    ) {
         let rows = shortcuts
             .iter()
             .map(|s| Row {
@@ -688,9 +739,17 @@ impl Portal {
                 trigger: s.trigger.clone(),
             })
             .collect();
-        let answers = self.ask(&app_id, rows, true).await;
+        let answers = self.ask(&app_id, &parent_window, rows, true).await;
         self.shared.with_session(&handle, |s| s.configuring = false);
-        let Some(answers) = answers else { return };
+        // There is no response to carry a failure: the dialog that could not open is logged.
+        let answers = match answers {
+            Ok(Some(answers)) => answers,
+            Ok(None) => return,
+            Err(e) => {
+                log::warn!("{e}");
+                return;
+            }
+        };
         let edited: Vec<Shortcut> = shortcuts
             .iter()
             .zip(answers)
@@ -739,7 +798,7 @@ impl Session {
         if let Err(e) = server.remove::<Self, _>(&self.handle).await {
             log::debug!("session {} already gone: {e}", self.handle);
         }
-        // The session's keys go back to niri's own binds.
+        // The session's keys go back to the compositor's own binds.
         self.shared.apply(None).await;
     }
 
@@ -809,8 +868,8 @@ struct Binder {
     focus: FocusHandle,
     app: Option<AppInfo>,
     rows: Vec<RowState>,
-    /// The line niri's config is missing, if it is.
-    include: Option<String>,
+    /// What the setup lacks, if anything.
+    hint: Option<Hint>,
     configure: bool,
     copied: bool,
     scroll: ScrollHandle,
@@ -821,7 +880,7 @@ impl Binder {
     fn new(
         app: Option<AppInfo>,
         rows: Vec<Row>,
-        include: Option<String>,
+        hint: Option<Hint>,
         configure: bool,
         reply: Reply<Vec<Option<Trigger>>>,
         window: &mut Window,
@@ -843,7 +902,7 @@ impl Binder {
             focus,
             app,
             rows,
-            include,
+            hint,
             configure,
             copied: false,
             scroll: ScrollHandle::new(),
@@ -1044,8 +1103,38 @@ impl Render for Binder {
                     .children(rows),
             );
 
-        let include = self.include.clone().map(|line| {
-            let copy_line = line.clone();
+        let hint = self.hint.clone().map(|Hint { message, line }| {
+            let copy = line.map(|line| {
+                let copy_line = line.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        widgets::field_frame(false, &t)
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().child(line)),
+                    )
+                    .child(
+                        widgets::button(
+                            "copy-include",
+                            if self.copied {
+                                rust_i18n::t!("global_shortcuts.copied").into_owned()
+                            } else {
+                                rust_i18n::t!("global_shortcuts.copy").into_owned()
+                            },
+                            Kind::Secondary,
+                            false,
+                            &t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy_line.clone()));
+                            this.copied = true;
+                            cx.notify();
+                        })),
+                    )
+            });
             div()
                 .flex()
                 .flex_col()
@@ -1057,45 +1146,9 @@ impl Render for Binder {
                         .gap_2()
                         .child(widgets::icon("warning", 14.0, t.warning))
                         // Without a width bound the note runs past the dialog instead of wrapping.
-                        .child(div().flex_1().min_w_0().child(widgets::note(
-                            rust_i18n::t!("global_shortcuts.missing_include").into_owned(),
-                            &t,
-                        ))),
+                        .child(div().flex_1().min_w_0().child(widgets::note(message, &t))),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            widgets::field_frame(false, &t)
-                                .flex_1()
-                                .min_w_0()
-                                .child(div().truncate().child(line)),
-                        )
-                        .child(
-                            widgets::button(
-                                "copy-include",
-                                if self.copied {
-                                    rust_i18n::t!("global_shortcuts.copied").into_owned()
-                                } else {
-                                    rust_i18n::t!("global_shortcuts.copy").into_owned()
-                                },
-                                Kind::Secondary,
-                                false,
-                                &t,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        copy_line.clone(),
-                                    ));
-                                    this.copied = true;
-                                    cx.notify();
-                                },
-                            )),
-                        ),
-                )
+                .children(copy)
         });
 
         let icon = self
@@ -1123,7 +1176,7 @@ impl Render for Binder {
                         rust_i18n::t!("global_shortcuts.hint").into_owned(),
                         &t,
                     ))
-                    .children(include),
+                    .children(hint),
             )
             .child(
                 dialog::footer(&t)

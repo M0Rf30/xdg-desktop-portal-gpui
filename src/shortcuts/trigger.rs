@@ -2,9 +2,10 @@
 //!
 //! Applications speak the XDG shortcuts spec: `+`-separated modifiers (`CTRL`, `ALT`,
 //! `SHIFT`, `NUM`, `LOGO`) and an XKB keysym name last, like `CTRL+SHIFT+a` or `LOGO+x`.
-//! niri's config wants `Ctrl+Shift+A` and `Super+X`. One [`Trigger`] holds the modifiers
-//! and the key and prints either way; [`Trigger::parse`] reads either way too, and also what
-//! other backends accept (`Ctrl+Alt+T`, `Meta+t`, `Mod+Return`).
+//! niri's config wants `Ctrl+Shift+A` and `Super+X`, sway's `bindsym` `Ctrl+Shift+a` and
+//! `Mod4+x`, Hyprland's `bind` `SUPER SHIFT, A`. One [`Trigger`] holds the modifiers and the
+//! key and prints each way; [`Trigger::parse`] reads the `+` spellings too, and also what
+//! other backends accept (`Ctrl+Alt+T`, `Meta+t`, `Mod+Return`, `Mod4+Return`).
 //!
 //! `NUM` names Num Lock, which niri ignores when it matches a bind, so it is read and
 //! dropped.
@@ -143,8 +144,8 @@ const PUNCTUATION: &[(char, &str)] = &[
 
 /// Names that are modifiers, not keys.
 const MODIFIER_KEYS: &[&str] = &[
-    "ctrl", "control", "alt", "shift", "logo", "super", "win", "mod", "meta", "num", "platform",
-    "function",
+    "ctrl", "control", "alt", "shift", "logo", "super", "win", "mod", "mod1", "mod4", "meta",
+    "num", "platform", "function",
 ];
 
 /// The spelling of `name` that both XDG and niri use.
@@ -204,9 +205,9 @@ fn key_label(key: &str) -> Option<&'static str> {
 fn modifier(name: &str, into: &mut Modifiers) -> bool {
     match name.to_ascii_lowercase().as_str() {
         "ctrl" | "control" => into.ctrl = true,
-        "alt" => into.alt = true,
+        "alt" | "mod1" => into.alt = true,
         "shift" => into.shift = true,
-        "logo" | "super" | "win" | "mod" | "meta" => into.logo = true,
+        "logo" | "super" | "win" | "mod" | "mod4" | "meta" => into.logo = true,
         "num" => {}
         _ => return false,
     }
@@ -307,6 +308,50 @@ impl Trigger {
         out
     }
 
+    /// The key as xkbcommon reads it: the keysym name, or `U00E9` for a character that has
+    /// no name of its own here.
+    fn xkb_key(&self) -> String {
+        let mut chars = self.key.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) if !c.is_ascii() => format!("U{:04X}", c as u32),
+            _ => self.key.clone(),
+        }
+    }
+
+    /// The sway spelling for `bindsym`: `Ctrl+Shift+a`, `Mod4+Return`, `Mod1+comma`.
+    pub fn sway(&self) -> String {
+        let mut out = String::new();
+        for name in self.modifier_names(["Ctrl", "Mod1", "Shift", "Mod4"]) {
+            out.push_str(name);
+            out.push('+');
+        }
+        out.push_str(&self.xkb_key());
+        out
+    }
+
+    /// The Hyprland spelling for `bind`: the modifiers (`SUPER SHIFT`, empty for none) and
+    /// the key (`A`, `Return`, `comma`).
+    pub fn hyprland(&self) -> (String, String) {
+        let m = self.modifiers;
+        let mods = [
+            (m.logo, "SUPER"),
+            (m.ctrl, "CTRL"),
+            (m.alt, "ALT"),
+            (m.shift, "SHIFT"),
+        ]
+        .into_iter()
+        .filter_map(|(held, name)| held.then_some(name))
+        .collect::<Vec<_>>()
+        .join(" ");
+        let key = self.xkb_key();
+        let key = if key.len() == 1 {
+            key.to_ascii_uppercase()
+        } else {
+            key
+        };
+        (mods, key)
+    }
+
     /// The niri spelling, which the bind file uses: `Ctrl+Shift+A`, `Super+Return`.
     pub fn niri(&self) -> String {
         let mut out = String::new();
@@ -338,6 +383,78 @@ mod tests {
         assert_eq!(parse("CTRL+ALT+Delete").niri(), "Ctrl+Alt+Delete");
         assert_eq!(parse("LOGO+Return").niri(), "Super+Return");
         assert_eq!(parse("F5").niri(), "F5");
+    }
+
+    #[test]
+    fn xdg_triggers_become_sway_binds() {
+        assert_eq!(parse("CTRL+SHIFT+a").sway(), "Ctrl+Shift+a");
+        assert_eq!(parse("CTRL+ALT+t").sway(), "Ctrl+Mod1+t");
+        assert_eq!(parse("LOGO+Return").sway(), "Mod4+Return");
+        assert_eq!(
+            parse("LOGO+SHIFT+ALT+CTRL+x").sway(),
+            "Ctrl+Mod1+Shift+Mod4+x"
+        );
+        assert_eq!(parse("F13").sway(), "F13");
+        assert_eq!(parse("LOGO+F5").sway(), "Mod4+F5");
+        assert_eq!(parse("LOGO+KP_Enter").sway(), "Mod4+KP_Enter");
+        assert_eq!(parse("CTRL+KP_5").sway(), "Ctrl+KP_5");
+        assert_eq!(parse("NUM+KP_1").sway(), "KP_1");
+        assert_eq!(parse("XF86AudioMute").sway(), "XF86AudioMute");
+        assert_eq!(parse("LOGO+Page_Down").sway(), "Mod4+Page_Down");
+    }
+
+    #[test]
+    fn punctuation_is_spelled_as_keysym_names_for_sway() {
+        // A literal `+` or `,` would end the combination or the command.
+        assert_eq!(parse("LOGO+,").sway(), "Mod4+comma");
+        assert_eq!(parse("LOGO+;").sway(), "Mod4+semicolon");
+        assert_eq!(parse("LOGO+-").sway(), "Mod4+minus");
+        assert_eq!(parse("LOGO+space").sway(), "Mod4+space");
+        assert_eq!(parse("CTRL+plus").sway(), "Ctrl+plus");
+        assert_eq!(parse("LOGO+\\").sway(), "Mod4+backslash");
+    }
+
+    #[test]
+    fn characters_without_a_name_use_their_unicode_keysym() {
+        assert_eq!(parse("LOGO+é").sway(), "Mod4+U00E9");
+        assert_eq!(parse("LOGO+é").hyprland(), ("SUPER".into(), "U00E9".into()));
+        assert_eq!(parse("LOGO+€").sway(), "Mod4+U20AC");
+    }
+
+    #[test]
+    fn sway_binds_round_trip() {
+        for xdg in [
+            "CTRL+ALT+SHIFT+LOGO+z",
+            "CTRL+Page_Up",
+            "LOGO+comma",
+            "LOGO+KP_Add",
+            "SHIFT+F24",
+            "XF86AudioPlay",
+            "ALT+Tab",
+        ] {
+            assert_eq!(parse(&parse(xdg).sway()), parse(xdg), "{xdg}");
+        }
+        assert_eq!(parse("Mod1+Mod4+Return"), parse("ALT+LOGO+Return"));
+    }
+
+    #[test]
+    fn xdg_triggers_become_hyprland_binds() {
+        let hypr = |text: &str| parse(text).hyprland();
+        assert_eq!(hypr("CTRL+SHIFT+a"), ("CTRL SHIFT".into(), "A".into()));
+        assert_eq!(hypr("LOGO+SHIFT+a"), ("SUPER SHIFT".into(), "A".into()));
+        assert_eq!(hypr("LOGO+Return"), ("SUPER".into(), "Return".into()));
+        assert_eq!(
+            hypr("CTRL+ALT+SHIFT+LOGO+5"),
+            ("SUPER CTRL ALT SHIFT".into(), "5".into())
+        );
+        assert_eq!(hypr("F5"), ("".into(), "F5".into()));
+        assert_eq!(hypr("XF86AudioMute"), ("".into(), "XF86AudioMute".into()));
+        assert_eq!(hypr("LOGO+KP_Enter"), ("SUPER".into(), "KP_Enter".into()));
+        assert_eq!(hypr("CTRL+KP_0"), ("CTRL".into(), "KP_0".into()));
+        assert_eq!(hypr("LOGO+,"), ("SUPER".into(), "comma".into()));
+        assert_eq!(hypr("LOGO+."), ("SUPER".into(), "period".into()));
+        assert_eq!(hypr("LOGO+;"), ("SUPER".into(), "semicolon".into()));
+        assert_eq!(hypr("ALT+space"), ("ALT".into(), "space".into()));
     }
 
     #[test]
