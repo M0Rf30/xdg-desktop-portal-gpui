@@ -13,7 +13,10 @@
 //! `display-hint`s map as far as the freedesktop protocol goes: `transient` and `persistent`
 //! (`resident`, never `transient`) are hints of the specification, `tray` becomes a low
 //! urgency. `hide-on-lock-screen` and `hide-content-on-lock-screen` have no counterpart in
-//! the protocol and are dropped. Rich text from `markup-body` is reduced to the three tags
+//! the protocol itself; they become the `x-gnome-privacy-scope: user` hint, which servers that
+//! implement the lock screen privacy convention (GNOME Shell and compatible ones) use to keep
+//! the notification off the lock screen. The server owns the popups, so nothing is shown here
+//! and no lock state is tracked. Rich text from `markup-body` is reduced to the three tags
 //! the portal defines (`b`, `i`, `a href`) before it reaches the server.
 
 use std::{
@@ -608,7 +611,7 @@ fn urgency(priority: &str) -> u8 {
     }
 }
 
-/// The `transient` and `resident` hints of a notification's `display-hint`s. `persistent`
+/// The `transient`, `resident` and lock screen privacy hints of a notification's `display-hint`s. `persistent`
 /// wins over `transient`: it asks for the notification to stay.
 fn display_hints(display: &[String], hints: &mut HashMap<&'static str, Variant<'static>>) {
     let has = |hint: &str| display.iter().any(|d| d == hint);
@@ -618,6 +621,9 @@ fn display_hints(display: &[String], hints: &mut HashMap<&'static str, Variant<'
     if has("persistent") {
         hints.insert("resident", Variant::Bool(true));
         hints.insert("transient", Variant::Bool(false));
+    }
+    if has("hide-on-lock-screen") || has("hide-content-on-lock-screen") {
+        hints.insert("x-gnome-privacy-scope", Variant::from("user"));
     }
 }
 
@@ -1262,7 +1268,11 @@ mod tests {
             hints(&["persistent", "transient"]),
             [("resident", true), ("transient", false)]
         );
-        assert!(hints(&["hide-on-lock-screen"]).is_empty());
+        let mut hidden = HashMap::new();
+        display_hints(&["hide-content-on-lock-screen".to_owned()], &mut hidden);
+        assert!(
+            matches!(&hidden["x-gnome-privacy-scope"], Variant::Str(s) if s.as_str() == "user")
+        );
     }
 
     fn entry(expired: Option<Instant>) -> Entry {
