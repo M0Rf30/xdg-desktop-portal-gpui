@@ -140,13 +140,14 @@ pub struct Config {
 }
 
 impl Config {
-    /// What the seat offers; a keyboard needs a keymap to carry.
-    fn capabilities(self, has_keymap: bool) -> Capabilities {
+    /// What the seat offers: all that was granted. A keyboard device itself waits for the
+    /// compositor's keymap, which it carries.
+    fn capabilities(self) -> Capabilities {
         let mut offered = Capabilities::empty();
         if self.pointer {
             offered |= POINTER;
         }
-        if self.keyboard && has_keymap {
+        if self.keyboard {
             offered |= KEYBOARD;
         }
         offered
@@ -257,10 +258,7 @@ impl Thread {
             );
             return self.finish();
         }
-        let seat = connection.add_seat(
-            Some("seat0"),
-            self.config.capabilities(self.keymap.is_some()),
-        );
+        let seat = connection.add_seat(Some("seat0"), self.config.capabilities());
         self.client = Some(Client {
             connection: connection.clone(),
             seat,
@@ -302,7 +300,12 @@ impl Thread {
             return;
         };
         for kind in Kind::ALL {
-            let wanted = kind.wanted(client.bound);
+            let mut wanted = kind.wanted(client.bound);
+            if kind == Kind::Keyboard && self.keymap.is_none() {
+                // A keyboard without the keymap to read its keys by is of no use to the
+                // app: it comes when the keymap does.
+                wanted = Capabilities::empty();
+            }
             match client.devices.iter().find(|live| live.kind == kind) {
                 Some(live) if live.caps == wanted => continue,
                 Some(_) => client.remove(kind),
@@ -828,10 +831,22 @@ mod tests {
         let devices = client.bind_all(1);
         assert_eq!(devices[0].name(), Some("pointer"));
 
-        // A keyboard needs a keymap to carry.
-        let (_server, client) = start(all_granted(), None);
+        // A keyboard needs a keymap to carry: it comes with the keymap, though the seat
+        // offered it from the start.
+        let (server, client) = start(all_granted(), None);
         let devices = client.bind_all(1);
         assert_eq!(devices[0].name(), Some("pointer"));
+        server.feed().keymap(keymap("xkb late"));
+        let keyboard = loop {
+            if let EiEvent::DeviceAdded(added) = client.next() {
+                break added.device;
+            }
+        };
+        assert_eq!(keyboard.name(), Some("keyboard"));
+        assert_eq!(
+            keymap_text(keyboard.keymap().expect("a keymap")),
+            "xkb late"
+        );
 
         // A client that binds only the keyboard gets only that.
         let (_server, client) = start(all_granted(), Some(keymap("xkb")));

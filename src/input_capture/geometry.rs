@@ -11,6 +11,8 @@
 //! of pixels along that edge just inside the zone, which is where the pointer is when it
 //! crosses.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::outputs::Output;
 
 /// One monitor, in logical pixels.
@@ -299,9 +301,13 @@ pub fn place(barrier: &Barrier, zones: &[Zone]) -> Result<Strip, Refusal> {
 pub fn place_all(barriers: &[Barrier], zones: &[Zone]) -> (Vec<Strip>, Vec<u32>) {
     let mut strips = Vec::new();
     let mut failed = Vec::new();
+    let mut uses: HashMap<u32, usize> = HashMap::new();
     for barrier in barriers {
-        let repeated = barriers.iter().filter(|b| b.id == barrier.id).count() > 1;
-        let placed = if repeated {
+        *uses.entry(barrier.id).or_default() += 1;
+    }
+    let mut reported = HashSet::new();
+    for barrier in barriers {
+        let placed = if uses[&barrier.id] > 1 {
             Err(Refusal::BadId)
         } else {
             place(barrier, zones)
@@ -310,7 +316,7 @@ pub fn place_all(barriers: &[Barrier], zones: &[Zone]) -> (Vec<Strip>, Vec<u32>)
             Ok(strip) => strips.push(strip),
             Err(reason) => {
                 log::debug!("pointer barrier {} refused: {reason}", barrier.id);
-                if !failed.contains(&barrier.id) {
+                if reported.insert(barrier.id) {
                     failed.push(barrier.id);
                 }
             }

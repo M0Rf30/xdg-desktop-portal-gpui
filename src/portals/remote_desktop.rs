@@ -867,7 +867,7 @@ impl Portal {
                 pointer: granted & POINTER != 0,
             };
             let injector = match unblock(move || Injector::connect(wanted)).await {
-                Ok(injector) => injector,
+                Ok(injector) => Dropping(Some(injector)),
                 Err(e) => {
                     log::warn!("cannot inject input: {e}");
                     return request::failed();
@@ -924,7 +924,7 @@ impl Portal {
             let started = Started {
                 eis: Mutex::new(Eis::Idle),
                 granted,
-                injector: Arc::new(injector),
+                injector: Arc::new(injector.take()),
                 shared: select.map(|_| streams.iter().filter_map(Shared::of).collect()),
                 targets: streams.iter().filter_map(Target::of).collect(),
                 compositor: compositor::current(),
@@ -1112,6 +1112,25 @@ impl Portal {
         _slot: u32,
     ) -> fdo::Result<()> {
         self.started(&session_handle, TOUCHSCREEN).map(drop)
+    }
+}
+
+/// An [`Injector`] that is torn down off the executor when dropped on an early return or when
+/// the request is cancelled: dropping it joins its thread, which waits on the compositor.
+struct Dropping(Option<Injector>);
+
+impl Dropping {
+    /// The injector, to keep it; nothing is torn down.
+    fn take(mut self) -> Injector {
+        self.0.take().expect("the injector is only taken once")
+    }
+}
+
+impl Drop for Dropping {
+    fn drop(&mut self) {
+        if let Some(injector) = self.0.take() {
+            std::thread::spawn(move || drop(injector));
+        }
     }
 }
 

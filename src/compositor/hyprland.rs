@@ -33,15 +33,23 @@ fn socket(name: &str) -> io::Result<PathBuf> {
 }
 
 /// Sends `command` (`j/clients`, `eval hl.bind(...)`, `[[BATCH]]a;b`) and returns the answer.
-/// A batch answers each command in turn, the answers separated by a blank line.
+/// A batch answers each command in turn, the answers separated by a blank line. Window titles
+/// are whatever the clients set, so bytes that are not UTF-8 are replaced rather than failing
+/// the whole answer.
 pub fn request(command: &str) -> io::Result<String> {
     let mut stream = UnixStream::connect(socket(".socket.sock")?)?;
     stream.set_read_timeout(Some(super::IPC_TIMEOUT))?;
     stream.set_write_timeout(Some(super::IPC_TIMEOUT))?;
     stream.write_all(command.as_bytes())?;
-    let mut answer = String::new();
-    stream.read_to_string(&mut answer)?;
-    Ok(answer)
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer)?;
+    Ok(lossy(answer))
+}
+
+/// `bytes` as text, invalid UTF-8 replaced, without copying when it is valid.
+fn lossy(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 /// A `j/...` request, parsed.
@@ -49,11 +57,12 @@ pub fn request_json(command: &str) -> io::Result<Value> {
     serde_json::from_str(&request(command)?).map_err(io::Error::other)
 }
 
-/// The event stream: `(event, data)` for each `event>>data` line.
+/// The event stream: `(event, data)` for each `event>>data` line; a title that is not UTF-8
+/// gets replacement characters instead of ending the stream.
 pub fn events() -> io::Result<impl Iterator<Item = io::Result<(String, String)>>> {
     let stream = UnixStream::connect(socket(".socket2.sock")?)?;
-    Ok(BufReader::new(stream).lines().map(|line| {
-        let line = line?;
+    Ok(BufReader::new(stream).split(b'\n').map(|line| {
+        let line = lossy(line?);
         Ok(match line.split_once(">>") {
             Some((event, data)) => (event.to_owned(), data.to_owned()),
             None => (line, String::new()),
@@ -67,6 +76,15 @@ mod tests {
 
     use super::*;
     use crate::compositor::{Compositor, current};
+
+    #[test]
+    fn a_title_that_is_not_utf8_is_kept_with_replacements() {
+        assert_eq!(
+            lossy(b"windowtitlev2>>5a,caf\xe9".to_vec()),
+            "windowtitlev2>>5a,caf\u{fffd}"
+        );
+        assert_eq!(lossy("caffè".as_bytes().to_vec()), "caffè");
+    }
 
     /// Needs a running Hyprland whose IPC sockets are in `$XDG_RUNTIME_DIR/hypr` (a nested one
     /// is fine) and no `NIRI_SOCKET` in the environment.

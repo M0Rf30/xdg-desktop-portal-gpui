@@ -20,7 +20,7 @@
 //! lingering as a dead handle.
 //!
 //! [`acquire`] blocks on Wayland round trips, so call it through [`crate::bridge::unblock`];
-//! dropping a lease never blocks. A compositor without `zwlr_layer_shell_v1` or
+//! dropping a lease never blocks (it takes the state lock only to queue a command). A compositor without `zwlr_layer_shell_v1` or
 //! `zwp_idle_inhibit_manager_v1` (or no Wayland session at all) makes [`acquire`] fail, and the
 //! failure is remembered: callers keep only the logind lock.
 
@@ -145,39 +145,46 @@ impl Drop for Lease {
     }
 }
 
+/// Serialises acquirers, so a second one never returns while the first is still waiting for
+/// the compositor. Releases never take it: they only need [`HUB`], briefly.
+static ACQUIRING: Mutex<()> = Mutex::new(());
+
 /// Takes the idle inhibitor, creating it for the first holder. Blocks on Wayland round trips.
 pub fn acquire() -> Result<Lease, String> {
-    let mut hub = hub();
-    let worker = match hub.worker.get_or_insert_with(spawn) {
-        Ok(worker) => worker.clone(),
-        Err(e) => return Err(e.clone()),
-    };
-    if hub.count.acquire() == Step::Start {
+    let _turn = ACQUIRING.lock().unwrap_or_else(|e| e.into_inner());
+    let gone = || "the idle inhibit thread is gone".to_owned();
+    let answer = {
+        // Held only to queue the command; the wait below is outside it.
+        let mut hub = hub();
+        let worker = match hub.worker.get_or_insert_with(spawn) {
+            Ok(worker) => worker.clone(),
+            Err(e) => return Err(e.clone()),
+        };
+        if hub.count.acquire() != Step::Start {
+            return Ok(Lease(()));
+        }
         let (reply, answer) = mpsc::channel();
-        let report = worker
-            .send(Command::Raise(reply))
-            .map_err(|_| "the idle inhibit thread is gone".to_owned())
-            .and_then(|()| {
-                answer
-                    .recv()
-                    .map_err(|_| "the idle inhibit thread is gone".to_owned())?
-            });
-        match report {
-            Ok(report) => {
-                log::debug!(
-                    "idle inhibitor raised (surface configured: {}, inhibitor: {})",
-                    report.configured,
-                    report.inhibitor
-                );
-                hub.report = Some(report);
-            }
-            Err(e) => {
-                hub.count.release();
-                return Err(e);
-            }
+        if worker.send(Command::Raise(reply)).is_err() {
+            hub.count.release();
+            return Err(gone());
+        }
+        answer
+    };
+    match answer.recv().map_err(|_| gone()).and_then(|r| r) {
+        Ok(report) => {
+            log::debug!(
+                "idle inhibitor raised (surface configured: {}, inhibitor: {})",
+                report.configured,
+                report.inhibitor
+            );
+            hub().report = Some(report);
+            Ok(Lease(()))
+        }
+        Err(e) => {
+            hub().count.release();
+            Err(e)
         }
     }
-    Ok(Lease(()))
 }
 
 /// Starts the worker and waits until it is connected and has found what it needs.
@@ -262,7 +269,11 @@ impl Raised {
     }
 }
 
-/// Runs commands until the process ends.
+/// How often the worker looks for events while an inhibitor is raised.
+const WATCH: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Runs commands until the process ends. While leases are held it also notices a layer surface
+/// the compositor closed (its output went away) and raises a new one.
 fn serve(
     wl: &mut Wl,
     queue: &mut EventQueue<Wl>,
@@ -270,13 +281,27 @@ fn serve(
     inbox: mpsc::Receiver<Command>,
 ) {
     let mut raised: Option<Raised> = None;
-    while let Ok(command) = inbox.recv() {
+    let mut wanted = false;
+    loop {
+        let command = if wanted {
+            match inbox.recv_timeout(WATCH) {
+                Ok(command) => Some(command),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        } else {
+            match inbox.recv() {
+                Ok(command) => Some(command),
+                Err(_) => return,
+            }
+        };
         match command {
-            Command::Raise(reply) => {
+            Some(Command::Raise(reply)) => {
                 if let Some(old) = raised.take() {
                     old.destroy();
                 }
                 let result = raise(wl, queue, globals);
+                wanted = result.is_ok();
                 let _ = reply.send(match result {
                     Ok((made, report)) => {
                         raised = Some(made);
@@ -285,12 +310,35 @@ fn serve(
                     Err(e) => Err(e),
                 });
             }
-            Command::Lower => {
+            Some(Command::Lower) => {
+                wanted = false;
                 if let Some(old) = raised.take() {
                     old.destroy();
                     if let Err(e) = queue.roundtrip(wl) {
                         log::warn!("the compositor stopped answering idle inhibit: {e}");
                     }
+                }
+            }
+            None => {
+                if raised.is_some() {
+                    if let Err(e) = queue.roundtrip(wl) {
+                        log::warn!("the compositor stopped answering idle inhibit: {e}");
+                        continue;
+                    }
+                    if !wl.closed {
+                        continue;
+                    }
+                    if let Some(old) = raised.take() {
+                        old.destroy();
+                    }
+                }
+                // Closed by the compositor, or a re-raise that failed earlier: try again.
+                match raise(wl, queue, globals) {
+                    Ok((made, _)) => {
+                        log::debug!("idle inhibitor raised again");
+                        raised = Some(made);
+                    }
+                    Err(e) => log::debug!("cannot raise the idle inhibitor again: {e}"),
                 }
             }
         }

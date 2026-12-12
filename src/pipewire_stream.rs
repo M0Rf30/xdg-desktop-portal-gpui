@@ -464,9 +464,9 @@ fn spa_format(format: Format) -> VideoFormat {
     }
 }
 
-/// `SPA_META_VideoTransform` carries the `wl_output` transform of the buffer, numbered the
-/// same way: the compositor's capture is in the output's own orientation, so a consumer that
-/// honours the meta rotates it upright.
+/// `SPA_META_VideoTransform` carries the transform that was *applied* to the buffer (spa
+/// `meta.h`), numbered like `wl_output.transform`. `FrameInfo::transform` is the opposite, the
+/// one a consumer applies to get the picture upright, so the meta gets its inverse.
 fn video_transform(transform: Transform) -> u32 {
     match transform {
         Transform::Normal => 0,
@@ -925,7 +925,7 @@ unsafe fn fill_buffer(
         )
         .cast::<spa_sys::spa_meta_videotransform>();
         if let Some(transform) = transform.as_mut() {
-            transform.transform = video_transform(info.transform);
+            transform.transform = video_transform(crate::capture::image::inverse(info.transform));
         }
     }
 }
@@ -1255,6 +1255,15 @@ mod tests {
         assert_eq!(video_transform(Transform::_270), 3);
         assert_eq!(video_transform(Transform::Flipped), 4);
         assert_eq!(video_transform(Transform::Flipped270), 7);
+    }
+
+    #[test]
+    fn meta_carries_the_applied_transform() {
+        use crate::capture::image::inverse;
+        // A frame that must be turned `_90` to be upright was captured as `_270`.
+        assert_eq!(video_transform(inverse(Transform::_90)), 3);
+        assert_eq!(video_transform(inverse(Transform::_270)), 1);
+        assert_eq!(video_transform(inverse(Transform::Flipped90)), 5);
     }
 
     #[test]

@@ -239,8 +239,38 @@ fn picture_dir() -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+/// How long a saved picture stays before a later screenshot removes it.
+const KEEP_PICTURES: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Removes `screenshot-*.png` files in `dir` last modified more than `keep` ago.
+fn prune_pictures(dir: &Path, keep: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with("screenshot-") && name.ends_with(".png")) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > keep);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// A new file name for a picture, for when the compositor does not save it itself.
+///
+/// Older `screenshot-*.png` files in the directory (tmpfs) are removed first. Apps read the
+/// URI right after the response, so files younger than [`KEEP_PICTURES`] stay.
 fn new_picture_path() -> io::Result<PathBuf> {
+    prune_pictures(&picture_dir()?, KEEP_PICTURES);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
@@ -776,6 +806,23 @@ impl Render for Dialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pruning_keeps_fresh_and_foreign_files() {
+        let dir = std::env::temp_dir().join(format!("xdpg-prune-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shot = dir.join("screenshot-1.png");
+        let other = dir.join("notes.txt");
+        std::fs::write(&shot, b"x").unwrap();
+        std::fs::write(&other, b"x").unwrap();
+        prune_pictures(&dir, std::time::Duration::from_secs(600));
+        assert!(shot.exists(), "a fresh picture stays");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        prune_pictures(&dir, std::time::Duration::ZERO);
+        assert!(!shot.exists(), "an old picture goes");
+        assert!(other.exists(), "other files stay");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn targets_follow_what_niri_offers() {

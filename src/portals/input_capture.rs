@@ -72,6 +72,10 @@ use consent::Ask;
 const KEYBOARD: u32 = 1;
 const POINTER: u32 = 2;
 
+/// The most barriers one `SetPointerBarriers` call may place; the rest fail. Each barrier is
+/// a surface on the compositor, and no layout needs more than a few per monitor edge.
+const MAX_BARRIERS: usize = 64;
+
 type Dict = HashMap<String, OwnedVariant>;
 
 /// What this compositor supports, once it has said so. Only an answer that the compositor
@@ -195,6 +199,7 @@ async fn make_session(
         connection.clone(),
         handle.clone(),
         Arc::downgrade(&state),
+        sessions.clone(),
         receiver,
     );
     lock(sessions).insert(handle.clone(), state);
@@ -319,9 +324,10 @@ struct Plan {
 fn plan(entries: &[Dict], zone_set: u32, zones: &ZoneSet) -> Plan {
     let mut barriers = Vec::new();
     let mut failed = Vec::new();
-    for entry in entries {
+    for (at, entry) in entries.iter().enumerate() {
         match barrier_of(entry) {
-            Ok(barrier) => barriers.push(barrier),
+            Ok(barrier) if at < MAX_BARRIERS => barriers.push(barrier),
+            Ok(barrier) => failed.push(barrier.id),
             Err(id) => failed.push(id),
         }
     }
@@ -376,6 +382,7 @@ fn forward(
     connection: Connection,
     session: OwnedObjectPath,
     state: Weak<State>,
+    sessions: Sessions,
     mut events: UnboundedReceiver<Event>,
 ) {
     let spawned = std::thread::Builder::new()
@@ -433,7 +440,15 @@ fn forward(
                         }
                         Event::Gone => {
                             log::warn!("the compositor connection of {session} is gone");
-                            Portal::disabled(&emitter, session.as_ref(), HashMap::new()).await
+                            if let Err(e) =
+                                Portal::disabled(&emitter, session.as_ref(), HashMap::new()).await
+                            {
+                                log::warn!("cannot tell {session} what happened to it: {e}");
+                            }
+                            // Nothing more can come of it: the session ends, for the app and
+                            // the frontend alike.
+                            end_session(&connection, &sessions, &session).await;
+                            break;
                         }
                     };
                     if let Err(e) = sent {
@@ -445,6 +460,29 @@ fn forward(
     if let Err(e) = spawned {
         log::warn!("cannot start the input capture signal thread: {e}");
     }
+}
+
+/// Ends the session `handle` on the portal's own account: its capture engine is dropped, its
+/// object leaves the bus, and the `Closed` signal tells the frontend, which closes the
+/// session for the app.
+async fn end_session(connection: &Connection, sessions: &Sessions, handle: &OwnedObjectPath) {
+    let state = lock(sessions).remove(handle);
+    match SignalEmitter::new(connection, handle.as_ref()) {
+        Ok(emitter) => {
+            if let Err(e) = Session::closed(&emitter).await {
+                log::warn!("cannot tell that {handle} is closed: {e}");
+            }
+        }
+        Err(e) => log::warn!("cannot tell that {handle} is closed: {e}"),
+    }
+    if let Err(e) = connection
+        .object_server()
+        .remove::<Session, _>(handle)
+        .await
+    {
+        log::debug!("session {handle} already gone: {e}");
+    }
+    drop(state);
 }
 
 fn ok() -> Response {
@@ -908,5 +946,78 @@ mod tests {
         );
         assert!(!restored(&Dict::new(), KEYBOARD), "nothing to restore");
         assert!(!restored(&restore_options(wire(3u32)), KEYBOARD));
+    }
+
+    #[test]
+    fn barriers_beyond_the_cap_fail_without_being_placed() {
+        let zones = ZoneSet::new(vec![zone(0, 0, 1280, 720)]);
+        let total = MAX_BARRIERS as u32 + 6;
+        let entries: Vec<Dict> = (1..=total)
+            .map(|id| entry(Some(id), Some((1280, 0, 1280, 719))))
+            .collect();
+        let planned = plan(&entries, zones.serial(), &zones);
+        let strips = planned.strips.expect("the zone set is current");
+        assert_eq!(strips.len(), MAX_BARRIERS);
+        let expected: Vec<u32> = (MAX_BARRIERS as u32 + 1..=total).collect();
+        assert_eq!(planned.failed, expected);
+    }
+
+    #[test]
+    fn a_session_the_compositor_lost_tells_the_frontend_and_leaves_the_bus() {
+        let (near, far) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        let handle = OwnedObjectPath::try_from("/org/freedesktop/portal/desktop/session/test/gone")
+            .expect("a path");
+        block_on(async {
+            let (portal, frontend) = futures::try_join!(
+                zbus::connection::Builder::unix_stream(near)
+                    .server(zbus::Guid::generate())
+                    .p2p()
+                    .build(),
+                zbus::connection::Builder::unix_stream(far).p2p().build(),
+            )
+            .expect("peers");
+            let sessions = Sessions::default();
+            let object = Session {
+                handle: handle.clone(),
+                sessions: sessions.clone(),
+            };
+            portal
+                .object_server()
+                .at(&handle, object)
+                .await
+                .expect("the session is exported");
+            let mut messages = zbus::MessageStream::from(&frontend);
+
+            end_session(&portal, &sessions, &handle).await;
+
+            let closed = loop {
+                let message = messages.next().await.expect("a message").expect("readable");
+                if message
+                    .header()
+                    .member()
+                    .is_some_and(|m| m.as_str() == "Closed")
+                {
+                    break message;
+                }
+            };
+            assert_eq!(
+                closed.header().interface().map(|i| i.as_str()),
+                Some("org.freedesktop.impl.portal.Session")
+            );
+            assert_eq!(
+                closed.header().path().map(|p| p.as_str()),
+                Some(handle.as_str())
+            );
+            let again = frontend
+                .call_method(
+                    None::<&str>,
+                    &handle,
+                    Some("org.freedesktop.impl.portal.Session"),
+                    "Close",
+                    &(),
+                )
+                .await;
+            assert!(again.is_err(), "the session is no longer exported");
+        });
     }
 }

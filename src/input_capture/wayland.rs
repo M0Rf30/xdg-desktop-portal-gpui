@@ -89,7 +89,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 
 use super::{
     Error, Event, SharedKeymap,
-    eis::{Feed, Input},
+    eis::{Config, Feed, Input},
     geometry::{Bounds, Edge, Strip},
     machine::{Effect, Machine},
 };
@@ -122,6 +122,9 @@ pub(super) enum Command {
         /// Where the app suggests the cursor should come back, in logical space.
         position: Option<(f64, f64)>,
     },
+    /// What the user allowed the session to capture: the keyboard is taken and the pointer
+    /// locked only for what is in it. Nothing is, until this.
+    Grant(Config),
     /// Where captured input goes from now on.
     Attach(Feed),
     /// The session is over: take everything down, say nothing.
@@ -325,6 +328,10 @@ struct Wl {
     /// What the app suggested for where the cursor returns, while a release is handled.
     hint: Option<(f64, f64)>,
     feed: Option<Feed>,
+    granted: Config,
+    /// The seat's last modifier state, as the keyboard's `modifiers` event gave it. A capture
+    /// that begins gets it as it stood when the keyboard came to the strip.
+    modifiers: Option<Input>,
     events: UnboundedSender<Event>,
     /// The monitors may have changed since the last notification.
     layout_dirty: bool,
@@ -371,6 +378,10 @@ impl Wl {
                 let effects = self.machine.release(id);
                 self.run(effects);
                 self.hint = None;
+                return;
+            }
+            Command::Grant(config) => {
+                self.granted = config;
                 return;
             }
             Command::Attach(feed) => {
@@ -478,11 +489,17 @@ impl Wl {
         ) else {
             return;
         };
-        // No cursor image: the pointer is not on this machine's screen any more.
-        pointer.proxy.set_cursor(focus.serial, None, 0, 0);
-        raised
-            .layer
-            .set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        if self.granted.pointer {
+            // No cursor image: the pointer is not on this machine's screen any more.
+            pointer.proxy.set_cursor(focus.serial, None, 0, 0);
+        }
+        // What the keyboard says of the modifiers from here on is the capture's.
+        self.modifiers = None;
+        if self.granted.keyboard {
+            raised
+                .layer
+                .set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        }
         raised.surface.commit();
         self.capture = Some(Capture {
             id,
@@ -514,26 +531,35 @@ impl Wl {
             self.lost();
             return;
         };
-        let lock = self.protocols.constraints.lock_pointer(
-            &raised.surface,
-            &pointer.proxy,
-            None,
-            Lifetime::Oneshot,
-            &self.qh,
-            (),
-        );
-        let inhibitor =
-            self.protocols.inhibit.as_ref().map(|manager| {
-                manager.inhibit_shortcuts(&raised.surface, &self.seat, &self.qh, ())
-            });
+        let lock = self.granted.pointer.then(|| {
+            self.protocols.constraints.lock_pointer(
+                &raised.surface,
+                &pointer.proxy,
+                None,
+                Lifetime::Oneshot,
+                &self.qh,
+                (),
+            )
+        });
+        let inhibitor = self
+            .protocols
+            .inhibit
+            .as_ref()
+            .filter(|_| self.granted.keyboard)
+            .map(|manager| manager.inhibit_shortcuts(&raised.surface, &self.seat, &self.qh, ()));
         let (barrier_id, position) = (capture.barrier_id, capture.position);
         if let Some(capture) = &mut self.capture {
-            capture.lock = Some(lock);
+            capture.lock = lock;
             capture.inhibitor = inhibitor;
             capture.announced = true;
         }
         if let Some(feed) = &self.feed {
             feed.start(id);
+            if self.granted.keyboard
+                && let Some(modifiers) = self.modifiers.clone()
+            {
+                feed.input(modifiers);
+            }
         }
         self.emit(Event::Activated {
             id,
@@ -551,6 +577,8 @@ impl Wl {
             feed.stop();
         }
         let position = self.hint.unwrap_or(capture.position);
+        // A pointer that was not captured is where it was.
+        let locked = capture.lock.is_some();
         let strip = self.raised.iter().find(|r| r.key == capture.key);
         if let Some(raised) = strip {
             if self.hint.is_some()
@@ -575,7 +603,7 @@ impl Wl {
         if let Some(inhibitor) = capture.inhibitor {
             inhibitor.destroy();
         }
-        if self.hint.is_some() && self.bounds.is_some() {
+        if self.hint.is_some() && self.bounds.is_some() && locked {
             // Answered once the compositor has handled everything above.
             self.display.sync(&self.qh, Settle::Warp(position));
         }
@@ -620,7 +648,8 @@ impl Wl {
     }
 
     fn forward(&self, input: Input) {
-        if self.capture.as_ref().is_some_and(|c| c.announced)
+        if permitted(&input, self.granted)
+            && self.capture.as_ref().is_some_and(|c| c.announced)
             && let Some(feed) = &self.feed
         {
             feed.input(input);
@@ -660,7 +689,8 @@ impl Wl {
         if self.focus.is_some_and(|f| f.key == key) {
             self.focus = None;
         }
-        if self.capture.as_ref().is_some_and(|c| c.key == key) {
+        // Without the lock the pointer is free to leave, and the capture goes on.
+        if self.granted.pointer && self.capture.as_ref().is_some_and(|c| c.key == key) {
             log::debug!("the pointer left the barrier under capture");
             self.lost();
         }
@@ -727,12 +757,16 @@ impl Wl {
                 mods_locked,
                 group,
                 ..
-            } => self.forward(Input::Modifiers {
-                depressed: mods_depressed,
-                latched: mods_latched,
-                locked: mods_locked,
-                group,
-            }),
+            } => {
+                let modifiers = Input::Modifiers {
+                    depressed: mods_depressed,
+                    latched: mods_latched,
+                    locked: mods_locked,
+                    group,
+                };
+                self.modifiers = Some(modifiers.clone());
+                self.forward(modifiers);
+            }
             _ => {}
         }
     }
@@ -860,6 +894,15 @@ impl Wl {
     fn shutdown(&mut self) {
         let effects = self.machine.close();
         self.run(effects);
+    }
+}
+
+/// Whether the session may pass `input` on: keys and modifiers need the keyboard, everything
+/// else the pointer.
+fn permitted(input: &Input, granted: Config) -> bool {
+    match input {
+        Input::Key { .. } | Input::Modifiers { .. } => granted.keyboard,
+        _ => granted.pointer,
     }
 }
 
@@ -1046,6 +1089,8 @@ fn connect(
         events,
         layout_dirty: false,
         layout_pending: 0,
+        granted: Config::default(),
+        modifiers: None,
         ready: false,
         stop: None,
     };
@@ -1303,3 +1348,54 @@ delegate_noop!(Wl: ignore ZwpPointerConstraintsV1);
 delegate_noop!(Wl: ignore ZwpRelativePointerManagerV1);
 delegate_noop!(Wl: ignore ZwpKeyboardShortcutsInhibitManagerV1);
 delegate_noop!(Wl: ignore ZxdgOutputManagerV1);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MOTION: Input = Input::Motion { dx: 1.0, dy: 0.0 };
+    const KEY: Input = Input::Key {
+        code: 30,
+        pressed: true,
+    };
+    const MODIFIERS: Input = Input::Modifiers {
+        depressed: 1,
+        latched: 0,
+        locked: 0,
+        group: 0,
+    };
+
+    #[test]
+    fn only_what_was_granted_is_passed_on() {
+        let nothing = Config::default();
+        let pointer = Config {
+            keyboard: false,
+            pointer: true,
+        };
+        let keyboard = Config {
+            keyboard: true,
+            pointer: false,
+        };
+        for input in [&MOTION, &KEY, &MODIFIERS] {
+            assert!(!permitted(input, nothing), "{input:?}");
+        }
+        assert!(permitted(&MOTION, pointer));
+        assert!(permitted(
+            &Input::Button {
+                code: 0x110,
+                pressed: true
+            },
+            pointer
+        ));
+        assert!(permitted(&Input::Scroll { dx: 0.0, dy: 1.0 }, pointer));
+        assert!(!permitted(&KEY, pointer));
+        assert!(!permitted(&MODIFIERS, pointer));
+        assert!(permitted(&KEY, keyboard));
+        assert!(permitted(&MODIFIERS, keyboard));
+        assert!(!permitted(&MOTION, keyboard));
+        assert!(!permitted(
+            &Input::ScrollStop { x: true, y: false },
+            keyboard
+        ));
+    }
+}

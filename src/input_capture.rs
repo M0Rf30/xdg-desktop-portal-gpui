@@ -135,6 +135,7 @@ impl Capturer {
             }
         );
         let (server, fd) = eis::Server::start(config, keymap)?;
+        self.send(Command::Grant(config));
         self.send(Command::Attach(server.feed()));
         Ok((server, fd))
     }
@@ -448,6 +449,73 @@ mod tests {
         });
         wait_for(&mut received, |e| {
             matches!(e, Event::Disabled).then_some(())
+        });
+    }
+
+    /// A session allowed the keyboard only: the pointer is neither locked nor hidden, so it
+    /// leaving the strip does not end the capture, the app gets a keyboard and no pointer, and
+    /// the capture goes on until the app releases it. Same setup as
+    /// `live_capture_round_trip`: `cargo test -- --ignored live_keyboard_only`.
+    #[test]
+    #[ignore = "needs a headless sway session of its own"]
+    fn live_keyboard_only_grant() {
+        let injector = virtual_input::Injector::connect(virtual_input::Devices {
+            keyboard: true,
+            pointer: true,
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+        let zones = Zone::all(&outputs::list().expect("the outputs are listed"));
+        let right = zones
+            .iter()
+            .map(|z| i64::from(z.x) + i64::from(z.width))
+            .max()
+            .expect("a zone");
+        let top = zones.iter().map(|z| z.y).min().expect("a zone");
+        let height = zones.iter().map(|z| z.height).max().expect("a zone");
+        let barrier = Barrier {
+            id: 3,
+            x1: right as i32,
+            y1: top,
+            x2: right as i32,
+            y2: top + height as i32 - 1,
+        };
+        let strip = place(&barrier, &zones).expect("the right edge is a barrier");
+        let (events, mut received) = unbounded();
+        let capturer = Capturer::connect(events).unwrap_or_else(|e| panic!("{e}"));
+        let (_server, fd) = capturer
+            .serve_eis(eis::Config {
+                keyboard: true,
+                pointer: false,
+            })
+            .expect("the EIS server starts");
+        let client = Client::receiver(fd);
+        let devices = client.bind(reis::event::DeviceCapability::Keyboard.into(), 1);
+        assert_eq!(devices[0].name(), Some("keyboard"));
+
+        capturer.set_barriers(vec![strip.clone()], &zones);
+        capturer.enable();
+        std::thread::sleep(Duration::from_millis(300));
+        let (w, h) = (right as f64, f64::from(top) + f64::from(height));
+        let edge_y = f64::from(strip.y) + f64::from(strip.height) / 2.0;
+        injector.pointer_motion_absolute(None, w / 2.0, h / 2.0, w, h);
+        std::thread::sleep(Duration::from_millis(300));
+        injector.pointer_motion_absolute(None, w - 0.5, edge_y, w, h);
+        let id = wait_for(&mut received, |e| match e {
+            Event::Activated { id, .. } => Some(*id),
+            _ => None,
+        });
+        // The pointer is free: moving it away leaves the capture as it is.
+        injector.pointer_motion_absolute(None, w / 2.0, h / 2.0, w, h);
+        std::thread::sleep(Duration::from_millis(500));
+        while let Ok(event) = received.try_recv() {
+            assert!(
+                !matches!(event, Event::Deactivated { .. }),
+                "the pointer was locked or its leaving ended the capture: {event:?}"
+            );
+        }
+        capturer.release(id, None);
+        next_ei(&client, |e| {
+            matches!(e, EiEvent::DeviceStopEmulating(_)).then_some(())
         });
     }
 }
