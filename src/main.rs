@@ -16,6 +16,7 @@ mod i18n;
 mod idle_inhibit;
 mod input;
 mod input_capture;
+mod memory;
 mod outputs;
 mod pipewire_stream;
 
@@ -127,6 +128,7 @@ fn main() {
             theme::init(cx);
             input::bind_keys(cx);
             dialog::bind_keys(cx);
+            memory::trim_when_idle(cx);
             bridge::pump(jobs, cx);
             theme::follow_portal_settings(connection.clone(), ui.clone());
         });

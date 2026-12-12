@@ -26,6 +26,29 @@ fn main() {
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("icons.rs");
     fs::write(out, format!("&[\n{entries}]")).unwrap();
 
+    // The language list, for `i18n::init`: asking rust_i18n for it would build every
+    // translation of every language at startup, which a portal that is idle never needs.
+    let mut locales: Vec<String> = Vec::new();
+    for portal in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("locales"))
+        .expect("locales exists")
+        .flatten()
+    {
+        for file in fs::read_dir(portal.path()).into_iter().flatten().flatten() {
+            let path = file.path();
+            if path.extension().is_some_and(|ext| ext == "yml") {
+                locales.extend(path.file_stem().and_then(|s| s.to_str()).map(str::to_owned));
+            }
+        }
+    }
+    locales.sort();
+    locales.dedup();
+    let list: String = locales.iter().map(|name| format!("{name:?},")).collect();
+    fs::write(
+        Path::new(&env::var("OUT_DIR").unwrap()).join("locales.rs"),
+        format!("&[{list}]"),
+    )
+    .unwrap();
+
     // rust_i18n::i18n! reads locales/ at compile time without telling cargo.
     watch(&Path::new(env!("CARGO_MANIFEST_DIR")).join("locales"));
 }

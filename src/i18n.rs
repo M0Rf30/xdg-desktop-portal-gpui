@@ -11,13 +11,15 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// Every language there are translations for, from `locales/`, sorted. Kept apart from
+/// `rust_i18n::available_locales!()`, which builds all the translations when called.
+const LOCALES: &[&str] = include!(concat!(env!("OUT_DIR"), "/locales.rs"));
+
 static RTL: AtomicBool = AtomicBool::new(false);
 
 /// Sets the locale `t!` translates into (English when nothing matches) and the direction.
 pub fn init() {
-    let available = rust_i18n::available_locales!();
-    let available: Vec<&str> = available.iter().map(AsRef::as_ref).collect();
-    let locale = negotiate(|name| std::env::var(name).ok(), &available).unwrap_or("en");
+    let locale = negotiate(|name| std::env::var(name).ok(), LOCALES).unwrap_or("en");
     log::info!("language {locale}");
     rust_i18n::set_locale(locale);
     RTL.store(is_rtl(locale), Ordering::Relaxed);
@@ -167,3 +169,16 @@ mod tests;
 
 #[cfg(test)]
 mod locale_files;
+
+#[cfg(test)]
+mod locales_list {
+    #[test]
+    fn matches_what_rust_i18n_embeds() {
+        let mut embedded: Vec<String> = rust_i18n::available_locales!()
+            .iter()
+            .map(|locale| locale.to_string())
+            .collect();
+        embedded.sort();
+        assert_eq!(embedded, super::LOCALES);
+    }
+}
