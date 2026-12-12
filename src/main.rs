@@ -128,7 +128,7 @@ fn main() {
             theme::init(cx);
             input::bind_keys(cx);
             dialog::bind_keys(cx);
-            memory::trim_when_idle(cx);
+            memory::release_when_idle(cx);
             bridge::pump(jobs, cx);
             theme::follow_portal_settings(connection.clone(), ui.clone());
         });

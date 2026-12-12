@@ -122,6 +122,12 @@ pub fn activation_token(window: &Window) -> Option<String> {
     })
 }
 
+/// Drops our side of GPUI's connection, which has to happen while the connection is alive: the
+/// next one is made when a dialog needs it, and nothing of ours may outlive its display.
+pub fn forget() {
+    PRIVATE.with_borrow_mut(Option::take);
+}
+
 /// Runs `job` on our connection, made if need be, with the `wl_surface` of `window`. A
 /// failure is logged with `what`.
 fn with_private<R>(

@@ -30,7 +30,7 @@ use futures::channel::oneshot;
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext, Bounds, Context, DisplayId, Div, FocusHandle,
     InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString, Styled,
-    TitlebarOptions, Window, WindowBounds, WindowKind, WindowOptions, actions, div,
+    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, div,
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
     prelude::FluentBuilder,
     px, rems, size,
@@ -41,6 +41,7 @@ use uuid::Uuid;
 use crate::{
     APP_ID,
     bridge::Ui,
+    memory,
     request::{self, Response},
     theme::Theme,
     widgets::Mirrored,
@@ -50,6 +51,12 @@ actions!(portal_dialog, [Cancel, Confirm]);
 
 /// Key context of every dialog's root element.
 pub const KEY_CONTEXT: &str = "PortalDialog";
+
+/// Lets go of what the dialogs hold on gpui's Wayland connection, before the connection is
+/// dropped ([`crate::memory`]): a later connection may reuse the address of this one.
+pub fn forget_display() {
+    wayland::forget();
+}
 
 /// Escape cancels and Enter confirms in every dialog; call once at startup.
 pub fn bind_keys(cx: &mut App) {
@@ -246,50 +253,17 @@ where
     };
     let (opened_tx, opened_rx) = oneshot::channel();
     ui.run(move |cx| {
-        // Lengths are written at a 16 px rem; the window's rem follows the desktop's text
-        // size (skwir's `Sizes::rem`), so the window grows or shrinks with it.
-        let rem = Theme::get(cx).rem();
-        let scale = rem / 16.0;
-        let (width, height) = (options.width * scale, options.height * scale);
-        // Only a titled window is an xdg toplevel a parent can be set on.
-        let parent = options.parent.filter(|_| !options.overlay);
-        let activation = options.activation;
-        let window_options = if options.overlay {
-            overlay_window(options.overlay_output.as_deref(), cx)
-        } else {
-            let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
-            WindowOptions {
-                titlebar: Some(TitlebarOptions {
-                    title: Some(options.title),
-                    ..Default::default()
-                }),
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(
-                    px(width.min(360.0 * scale)),
-                    px(height.min(200.0 * scale)),
-                )),
-                kind: WindowKind::Normal,
-                is_resizable: options.resizable,
-                is_minimizable: false,
-                focus: true,
-                show: true,
-                app_id: Some(APP_ID.into()),
-                ..Default::default()
-            }
-        };
-        // The window appears asynchronously.
-        let opening = cx.open_window(window_options, move |window, cx| {
-            window.set_rem_size(px(rem));
-            // Before the first frame: a tiling compositor floats a transient when it maps it.
-            let guard = wayland::open(window, parent.as_deref(), activation);
-            let view = cx.new(|cx| build(Reply(Some(tx)), window, cx));
-            if let Some(guard) = guard {
-                // The window's root view is released when the window closes.
-                cx.observe_release(&view, move |_, _| drop(guard)).detach();
-            }
-            view
-        });
         cx.spawn(async move |cx| {
+            // The display may have been released since the last dialog; the connection is
+            // needed to size and place the window, and held until the window is open.
+            let connected = match memory::connect(cx).await {
+                Ok(connected) => connected,
+                Err(e) => {
+                    let _ = opened_tx.send(Err(e));
+                    return;
+                }
+            };
+            let opening = cx.update(|cx| open_window(options, tx, build, cx));
             let opened = match opening.await {
                 Ok(handle) => cx.update(|cx| {
                     let handle = AnyWindowHandle::from(handle);
@@ -305,6 +279,7 @@ where
                 }),
                 Err(e) => Err(format!("{e:#}")),
             };
+            drop(connected);
             let _ = opened_tx.send(opened);
         })
         .detach();
@@ -315,6 +290,63 @@ where
         .map_err(Unavailable)?;
     // A view dropped without an answer is a cancel.
     Ok(rx.await.ok())
+}
+
+/// Starts opening the window of a dialog, which appears asynchronously. The display has to be
+/// connected, for the size of the text and the places of the displays.
+fn open_window<V, T>(
+    options: Options,
+    tx: oneshot::Sender<T>,
+    build: impl FnOnce(Reply<T>, &mut Window, &mut Context<V>) -> V + 'static,
+    cx: &mut App,
+) -> gpui::Task<gpui::Result<WindowHandle<V>>>
+where
+    V: Render + 'static,
+    T: 'static,
+{
+    // Lengths are written at a 16 px rem; the window's rem follows the desktop's text
+    // size (skwir's `Sizes::rem`), so the window grows or shrinks with it.
+    let rem = Theme::get(cx).rem();
+    let scale = rem / 16.0;
+    let (width, height) = (options.width * scale, options.height * scale);
+    // Only a titled window is an xdg toplevel a parent can be set on.
+    let parent = options.parent.filter(|_| !options.overlay);
+    let activation = options.activation;
+    let window_options = if options.overlay {
+        overlay_window(options.overlay_output.as_deref(), cx)
+    } else {
+        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+        WindowOptions {
+            titlebar: Some(TitlebarOptions {
+                title: Some(options.title),
+                ..Default::default()
+            }),
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(
+                px(width.min(360.0 * scale)),
+                px(height.min(200.0 * scale)),
+            )),
+            kind: WindowKind::Normal,
+            is_resizable: options.resizable,
+            is_minimizable: false,
+            focus: true,
+            show: true,
+            app_id: Some(APP_ID.into()),
+            ..Default::default()
+        }
+    };
+    // The window appears asynchronously.
+    cx.open_window(window_options, move |window, cx| {
+        window.set_rem_size(px(rem));
+        // Before the first frame: a tiling compositor floats a transient when it maps it.
+        let guard = wayland::open(window, parent.as_deref(), activation);
+        let view = cx.new(|cx| build(Reply(Some(tx)), window, cx));
+        if let Some(guard) = guard {
+            // The window's root view is released when the window closes.
+            cx.observe_release(&view, move |_, _| drop(guard)).detach();
+        }
+        view
+    })
 }
 
 /// The id of the display gpui knows by the connector `name`. gpui's Wayland platform

@@ -1135,7 +1135,7 @@ impl Render for Binder {
                             &t,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy_line.clone()));
+                            crate::memory::copy(ClipboardItem::new_string(copy_line.clone()), cx);
                             this.copied = true;
                             cx.notify();
                         })),

@@ -325,7 +325,10 @@ impl WgpuRenderer {
         // Use the existing context's instance if available, otherwise create a new one.
         // The surface must be created with the same instance that will be used for
         // adapter selection, otherwise wgpu will panic.
-        let existing = gpu_context.borrow().as_ref().map(|ctx| ctx.instance.clone());
+        let existing = gpu_context
+            .borrow()
+            .as_ref()
+            .map(|ctx| ctx.instance.clone());
         let (instance, surface, first_context) = match existing {
             Some(instance) => {
                 let surface = make_surface(&instance)?;

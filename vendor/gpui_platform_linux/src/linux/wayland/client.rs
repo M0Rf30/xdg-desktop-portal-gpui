@@ -577,9 +577,6 @@ impl WaylandClientState {
 #[derive(Clone)]
 pub struct WaylandClientStatePtr(Weak<RefCell<WaylandClientState>>);
 
-/// How long the GPU context outlives the last window.
-const GPU_CONTEXT_IDLE: Duration = Duration::from_secs(10);
-
 impl WaylandClientStatePtr {
     pub fn get_client(&self) -> Rc<RefCell<WaylandClientState>> {
         self.0
@@ -810,26 +807,6 @@ impl WaylandClientStatePtr {
         let client = self.get_client();
         let mut state = client.borrow_mut();
         let closed_window = state.windows.remove(surface_id).unwrap();
-        if state.windows.is_empty() {
-            // The GPU context (instance, device, driver state) is tens of MB that an idle
-            // process has no use for. Dialogs that follow each other soon share it; the next
-            // window after it is dropped opens a new one.
-            let this = self.clone();
-            if let Err(err) = state.loop_handle.insert_source(
-                Timer::from_duration(GPU_CONTEXT_IDLE),
-                move |_, _, _| {
-                    if let Some(client) = this.0.upgrade() {
-                        let client = client.borrow();
-                        if client.windows.is_empty() {
-                            client.gpu_context.borrow_mut().take();
-                        }
-                    }
-                    TimeoutAction::Drop
-                },
-            ) {
-                log::error!("Failed to schedule the GPU context release: {err}");
-            }
-        }
         if let Some(window) = state.mouse_focused_window.take()
             && !window.ptr_eq(&closed_window)
         {
