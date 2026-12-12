@@ -95,6 +95,11 @@ pub struct Snapshot {
     pub settings: Namespaces,
     pub lockdown: Lockdown,
     pub wallpaper: WallpaperConfig,
+    /// The icon theme the dialogs draw app icons from: the `icon-theme` the user's
+    /// `[settings]` publish, else Mandara's own (`appearance.icon_theme` of its `config.toml`),
+    /// else the desktop's (GTK 4, GTK 3, KDE). Mandara's is not published in `settings`: it
+    /// names the shell's icons, and applications keep following the desktop's.
+    pub icon_theme: Option<String>,
 }
 
 /// The `[wallpaper]` table: the user's own commands for setting the picture, as argument
@@ -484,6 +489,7 @@ struct Mandara {
     mono_font: Option<String>,
     cursor_theme: Option<String>,
     cursor_size: Option<i32>,
+    icon_theme: Option<String>,
 }
 
 /// The values of Mandara's `config.toml` that matter here.
@@ -497,6 +503,7 @@ struct MandaraConfig {
     mono_font: Option<String>,
     cursor_theme: Option<String>,
     cursor_size: Option<i32>,
+    icon_theme: Option<String>,
 }
 
 /// A non-empty string value of `table[key]`.
@@ -554,6 +561,10 @@ fn parse_mandara_config(text: &str) -> Option<MandaraConfig> {
             .and_then(toml::Value::as_integer)
             .and_then(|n| i32::try_from(n).ok())
             .filter(|n| *n > 0),
+        icon_theme: text_of(
+            table.get("appearance").and_then(toml::Value::as_table),
+            "icon_theme",
+        ),
     })
 }
 
@@ -745,7 +756,8 @@ fn rgb_triplet(value: &str) -> Option<[f64; 3]> {
 }
 
 /// What `kdeglobals` says: the scheme from the colours of the applied colour scheme (else
-/// from "dark" in its name), Plasma's accent colour, and animations switched off.
+/// from "dark" in its name), Plasma's accent colour, animations switched off and its icon
+/// theme.
 fn parse_kde(text: &str) -> Desktop {
     let ini = parse_ini(text);
     let value = |group: &str, key: &str| ini.get(group)?.get(key).map(String::as_str);
@@ -765,6 +777,7 @@ fn parse_kde(text: &str) -> Desktop {
             .and_then(|v| v.parse::<f64>().ok())
             .and_then(|factor| (factor == 0.0).then_some(true)),
         accent: value("General", "AccentColor").and_then(rgb_triplet),
+        icon_theme: value("Icons", "Theme").and_then(ini_text),
         ..Desktop::default()
     }
 }
@@ -845,6 +858,7 @@ impl Paths {
                 mandara.mono_font = None;
                 mandara.cursor_theme = None;
                 mandara.cursor_size = None;
+                mandara.icon_theme = None;
             }
             Ok(Some(text)) => {
                 if let Some(config) = parse_mandara_config(&text) {
@@ -856,6 +870,7 @@ impl Paths {
                     mandara.mono_font = config.mono_font;
                     mandara.cursor_theme = config.cursor_theme;
                     mandara.cursor_size = config.cursor_size;
+                    mandara.icon_theme = config.icon_theme;
                 }
             }
             Err(_) => {}
@@ -1034,10 +1049,23 @@ fn compose(user: &UserConfig, mandara: &Mandara, desktop: &Desktop) -> Snapshot 
             ),
         ]),
     );
+    // The dialogs' icons: the user's own choice, else Mandara's theme, else what is published.
+    let overridden = user
+        .extra
+        .get(INTERFACE)
+        .is_some_and(|keys| keys.contains_key("icon-theme"));
+    let icon_theme = (user.follow_mandara && !overridden)
+        .then(|| mandara.icon_theme.clone())
+        .flatten()
+        .or_else(|| {
+            let value = settings.get(INTERFACE)?.get("icon-theme")?;
+            <&str>::try_from(value).ok().map(str::to_owned)
+        });
     Snapshot {
         settings,
         lockdown: user.lockdown,
         wallpaper: user.wallpaper.clone(),
+        icon_theme,
     }
 }
 
@@ -1557,6 +1585,77 @@ mod tests {
         );
         let accent = parse_kde("[General]\nAccentColor=1,2,3\n");
         assert!(merge_desktop(gtk, accent, false).accent.is_some());
+    }
+
+    #[test]
+    fn kdeglobals_and_mandara_name_the_icon_theme() {
+        assert_eq!(
+            parse_kde("[Icons]\nTheme=breeze-dark\n")
+                .icon_theme
+                .as_deref(),
+            Some("breeze-dark")
+        );
+        assert_eq!(parse_kde("[Icons]\nTheme=\n").icon_theme, None);
+        assert_eq!(parse_kde(KDEGLOBALS).icon_theme, None);
+        let mandara = |text| parse_mandara_config(text).unwrap().icon_theme;
+        assert_eq!(
+            mandara("[appearance]\nicon_theme = \"Tela\"\n").as_deref(),
+            Some("Tela")
+        );
+        assert_eq!(mandara("[appearance]\nicon_theme = \"\"\n"), None);
+        assert_eq!(mandara("[theme]\nmode = \"dark\"\n"), None);
+    }
+
+    #[test]
+    fn dialogs_draw_icons_from_the_user_then_mandara_then_the_desktop() {
+        let theme = |user: &str, mandara: &Mandara, desktop: &Desktop| {
+            compose(&parse_user(user).unwrap(), mandara, desktop).icon_theme
+        };
+        let own = Mandara {
+            icon_theme: Some("Tela".to_owned()),
+            ..Mandara::default()
+        };
+        let none = Mandara::default();
+        let gtk = parse_gtk(Some(GTK4), None);
+        let kde = parse_kde("[Icons]\nTheme=breeze\n");
+
+        // GTK and KDE: the usual order, key by key.
+        assert_eq!(theme("", &none, &gtk).as_deref(), Some("Papirus"));
+        assert_eq!(
+            theme(
+                "",
+                &none,
+                &merge_desktop(Desktop::default(), kde.clone(), false)
+            )
+            .as_deref(),
+            Some("breeze")
+        );
+        assert_eq!(
+            theme("", &none, &merge_desktop(gtk.clone(), kde.clone(), true)).as_deref(),
+            Some("breeze")
+        );
+        // Mandara's own wins over the desktop's but is not published to applications.
+        assert_eq!(theme("", &own, &gtk).as_deref(), Some("Tela"));
+        let snapshot = compose(&UserConfig::default(), &own, &gtk);
+        assert_eq!(
+            snapshot.settings[INTERFACE]["icon-theme"],
+            Variant::from("Papirus".to_owned())
+        );
+        // The user's file wins over both, and so does it in what is published.
+        let user = "[settings.\"org.gnome.desktop.interface\"]\nicon-theme = \"Adwaita\"\n";
+        assert_eq!(theme(user, &own, &gtk).as_deref(), Some("Adwaita"));
+        // Not following Mandara or the desktop leaves the source out.
+        let apart = "[appearance]\nfollow-mandara = false\nfollow-desktop = false\n";
+        assert_eq!(theme(apart, &own, &gtk), None);
+        assert_eq!(
+            theme("[appearance]\nfollow-mandara = false\n", &own, &gtk).as_deref(),
+            Some("Papirus")
+        );
+        assert_eq!(
+            theme("[appearance]\nfollow-desktop = false\n", &own, &gtk).as_deref(),
+            Some("Tela")
+        );
+        assert_eq!(theme("", &none, &Desktop::default()), None);
     }
 
     fn appearance(snapshot: &Snapshot, key: &str) -> Variant<'static> {

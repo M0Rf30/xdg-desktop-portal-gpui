@@ -7,6 +7,8 @@ use std::{
 
 use freedesktop_desktop_entry::{DesktopEntry, default_paths, get_languages_from_env};
 
+mod icon_theme;
+
 /// What a dialog shows of an app.
 #[derive(Clone, Debug)]
 pub struct AppInfo {
@@ -72,22 +74,29 @@ pub fn app_info(id: &str) -> AppInfo {
     }
 }
 
-/// The file of an icon: `name` itself when it is an absolute path, else looked up in the
-/// icon theme (the GTK setting when there is one, then hicolor).
+/// The file of an icon: `name` itself when it is an absolute path to an image the dialogs can
+/// draw, else looked up by [`icon_theme::find`] in the icon theme the Settings portal publishes
+/// (the user's file, Mandara, GTK, KDE), the themes it inherits and `hicolor`, else among the
+/// loose icons.
 pub fn icon_path(name: &str, size: u16) -> Option<PathBuf> {
-    if name.is_empty() {
-        return None;
-    }
     let path = Path::new(name);
     if path.is_absolute() {
-        return path.is_file().then(|| path.to_path_buf());
+        let drawable = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                gpui::Img::extensions()
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(extension))
+            });
+        return (drawable && path.is_file()).then(|| path.to_path_buf());
     }
-    let theme = freedesktop_icons::default_theme_gtk();
-    let mut lookup = freedesktop_icons::lookup(name).with_size(size).with_cache();
-    if let Some(theme) = theme.as_deref() {
-        lookup = lookup.with_theme(theme);
-    }
-    lookup.find()
+    icon_theme::find(
+        &icon_theme::Roots::from_env(),
+        name,
+        size,
+        crate::config::snapshot().icon_theme.as_deref(),
+    )
 }
 
 /// Starts the app `id` with `uris`, with `activation_token` for focus. A D-Bus activatable
@@ -503,6 +512,22 @@ mod tests {
 
     fn argv(words: &[&str]) -> Vec<String> {
         words.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn an_absolute_icon_is_a_file_the_dialogs_can_draw() {
+        let dir = std::env::temp_dir().join(format!("xdpg-abs-icon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        for file in ["a.png", "b.SVG", "c.xpm", "d"] {
+            std::fs::write(dir.join(file), "").expect("write");
+        }
+        let icon = |file: &str| icon_path(dir.join(file).to_str().expect("utf-8"), 64);
+        assert_eq!(icon("a.png"), Some(dir.join("a.png")));
+        assert_eq!(icon("b.SVG"), Some(dir.join("b.SVG")));
+        assert_eq!(icon("c.xpm"), None);
+        assert_eq!(icon("d"), None);
+        assert_eq!(icon("missing.png"), None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
