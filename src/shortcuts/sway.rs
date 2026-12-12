@@ -27,7 +27,7 @@ use serde_json::Value;
 use super::{
     Bind, args,
     runtime::{self, Binds, Msg, Runtime},
-    sway_config,
+    sway_config::{self, Included},
 };
 use crate::compositor::sway::{self as ipc, Ipc};
 use futures::channel::mpsc as async_mpsc;
@@ -44,8 +44,8 @@ pub trait Commands: Send + 'static {
     fn run(&mut self, command: &str) -> io::Result<Value>;
     /// The text of the user's config file.
     fn config(&mut self) -> io::Result<String>;
-    /// The texts of the files an `include` argument names.
-    fn include(&mut self, pattern: &str) -> Vec<String>;
+    /// The files an `include` argument names in a config file of the directory `base`.
+    fn include(&mut self, pattern: &str, base: &Path) -> Vec<Included>;
 }
 
 /// The binds of one sway.
@@ -89,7 +89,7 @@ impl<C: Commands> Sway<C> {
 /// The `bindsym` of the press of `bind`: it runs `exe --activate APP SHORTCUT`.
 fn press_command(exe: &str, bind: &Bind, no_repeat: bool) -> String {
     format!(
-        "bindsym {}--exclude-titlebar {} exec {exe} --activate {} {}",
+        "bindsym {}{} exec {exe} --activate {} {}",
         if no_repeat { "--no-repeat " } else { "" },
         bind.trigger.sway(),
         args::encode(&bind.app_id),
@@ -100,7 +100,7 @@ fn press_command(exe: &str, bind: &Bind, no_repeat: bool) -> String {
 /// The `bindsym --release` of `bind`: it runs `exe --deactivate APP SHORTCUT`.
 fn release_command(exe: &str, bind: &Bind) -> String {
     format!(
-        "bindsym --release --exclude-titlebar {} exec {exe} --deactivate {} {}",
+        "bindsym --release {} exec {exe} --deactivate {} {}",
         bind.trigger.sway(),
         args::encode(&bind.app_id),
         args::encode(&bind.shortcut_id),
@@ -145,7 +145,10 @@ impl<C: Commands> Binds for Sway<C> {
         match self.commands.config() {
             Ok(text) => {
                 let commands = &mut self.commands;
-                self.user = sway_config::bindings(&text, &mut |pattern| commands.include(pattern));
+                self.user =
+                    sway_config::bindings(&text, &sway_config::config_dir(), &mut |p, base| {
+                        commands.include(p, base)
+                    });
             }
             Err(e) => {
                 log::warn!("cannot read sway's config to avoid its keys: {e}");
@@ -222,8 +225,8 @@ impl Commands for Live {
             .ok_or_else(|| io::Error::other("no config in the reply"))
     }
 
-    fn include(&mut self, pattern: &str) -> Vec<String> {
-        sway_config::read_includes(pattern)
+    fn include(&mut self, pattern: &str, base: &Path) -> Vec<Included> {
+        sway_config::read_includes(pattern, base)
     }
 }
 
@@ -314,21 +317,33 @@ mod tests {
         let b = bind("toggle", "LOGO+SHIFT+t");
         assert_eq!(
             press_command(EXE, &b, true),
-            "bindsym --no-repeat --exclude-titlebar Shift+Mod4+t exec \
+            "bindsym --no-repeat Shift+Mod4+t exec \
              /usr/bin/xdg-desktop-portal-gpui --activate org.example.App toggle"
         );
         assert_eq!(
             press_command(EXE, &b, false),
-            "bindsym --exclude-titlebar Shift+Mod4+t exec \
+            "bindsym Shift+Mod4+t exec \
              /usr/bin/xdg-desktop-portal-gpui --activate org.example.App toggle"
         );
         assert_eq!(
             release_command(EXE, &b),
-            "bindsym --release --exclude-titlebar Shift+Mod4+t exec \
+            "bindsym --release Shift+Mod4+t exec \
              /usr/bin/xdg-desktop-portal-gpui --deactivate org.example.App toggle"
         );
         assert_eq!(unbind_command(&b, false), "unbindsym Shift+Mod4+t");
         assert_eq!(unbind_command(&b, true), "unbindsym --release Shift+Mod4+t");
+    }
+
+    #[test]
+    fn key_binds_carry_no_mouse_only_flags() {
+        // sway reads `--exclude-titlebar`, `--whole-window` and `--border` as marking a mouse
+        // bind and then fails on the key name ("Unknown button F9").
+        let b = bind("toggle", "CTRL+ALT+F9");
+        for command in [press_command(EXE, &b, true), release_command(EXE, &b)] {
+            for flag in ["--exclude-titlebar", "--whole-window", "--border"] {
+                assert!(!command.contains(flag), "{flag} in {command:?}");
+            }
+        }
     }
 
     #[test]
@@ -416,7 +431,7 @@ mod tests {
             Ok(self.config.clone())
         }
 
-        fn include(&mut self, _: &str) -> Vec<String> {
+        fn include(&mut self, _: &str, _: &Path) -> Vec<Included> {
             Vec::new()
         }
     }
@@ -432,13 +447,13 @@ mod tests {
     #[test]
     fn a_key_sway_refuses_is_reported_and_leaves_nothing_behind() {
         let mut fake = Fake::new("");
-        fake.unknown_keys.push("Nokey");
+        fake.unknown_keys.push("Hyper_L");
         let mut engine = engine(fake);
         let refused = engine.set(vec![
             bind("ok", "LOGO+a"),
-            bind_of("org.example.App", "bad", "LOGO+Nokey"),
+            bind_of("org.example.App", "bad", "LOGO+Hyper_L"),
         ]);
-        assert_eq!(refused, [bind("bad", "LOGO+Nokey")]);
+        assert_eq!(refused, [bind("bad", "LOGO+Hyper_L")]);
         let commands = ran(&mut engine);
         // The good shortcut got both binds; the bad one tried the press, with and without
         // `--no-repeat`, and stopped there.
@@ -492,8 +507,8 @@ mod tests {
         let commands = ran(&mut engine);
         // a: failed press, retried press, release. b: press and release straight away.
         assert_eq!(commands.len(), 5);
-        assert!(commands[1].starts_with("bindsym --exclude-titlebar"));
-        assert!(commands[3].starts_with("bindsym --exclude-titlebar"));
+        assert!(commands[1].starts_with("bindsym Mod4+a"));
+        assert!(commands[3].starts_with("bindsym Mod4+b"));
     }
 
     #[test]
@@ -534,5 +549,34 @@ mod tests {
             event(ipc::EVENT_WINDOW, &json!({"change": "reload"})),
             Event::Other
         );
+    }
+
+    /// Needs a running sway (`SWAYSOCK` names it, a headless one will do): the commands the
+    /// backend sends are the ones sway's parser takes, for a plain id and for a hostile one.
+    /// sway refuses to `unbindsym` a key nothing is bound to, which tells that both binds were
+    /// made and that [`Binds::unbind`] takes them back. A fake cannot tell a flag sway reads as
+    /// something else.
+    #[test]
+    #[ignore = "needs a running sway"]
+    fn a_real_sway_takes_and_gives_back_the_binds() {
+        let mut sway = Sway::new(Live::default(), Path::new(EXE));
+        sway.prepare();
+        let unbound = |sway: &mut Sway<Live>, b: &Bind, release: bool| {
+            let reply = sway
+                .commands
+                .run(&unbind_command(b, release))
+                .expect("sway answers");
+            outcome(&reply)
+        };
+        for b in [
+            bind("toggle", "CTRL+ALT+F12"),
+            bind("x; exec touch /nonexistent/evil", "CTRL+ALT+F11"),
+        ] {
+            sway.bind(&b)
+                .expect("sway takes the press and release binds");
+            sway.unbind(&b);
+            assert!(unbound(&mut sway, &b, false).is_err(), "{b:?} press bind");
+            assert!(unbound(&mut sway, &b, true).is_err(), "{b:?} release bind");
+        }
     }
 }

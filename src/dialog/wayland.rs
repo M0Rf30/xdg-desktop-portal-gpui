@@ -26,7 +26,7 @@
 //!   before the dialog gets the focus.
 //!
 //! Everything here runs on the GPUI main thread, where the display is used from. A compositor
-//! without `zxdg_importer_v2` (niri) leaves the dialog a toplevel of its own, one without
+//! without `zxdg_importer_v2` leaves the dialog a toplevel of its own, one without
 //! `xdg_activation_v1` has no token to give, and a handle the compositor does not know (the
 //! app's window is gone) makes the imported object inert.
 

@@ -11,6 +11,7 @@
 //! dropped.
 
 use gpui::Keystroke;
+use xkbcommon::xkb;
 
 /// What must be held with the key.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -178,6 +179,31 @@ fn canonical_key(name: &str) -> String {
     name.to_owned()
 }
 
+/// `key`, canonical, when every compositor can take it as the key of a bind: one printable
+/// character (spelled `U00E9` in the binds, see [`Trigger::xkb_key`]) or an xkb keysym name
+/// (ASCII letters, digits and `_`, one xkbcommon knows, in any case). The key is written into
+/// `bindsym` commands, `bind` lines and the KDL file of binds, unquoted, so nothing else may
+/// pass: not the separators and quotes of any of those languages, nor controls and
+/// whitespace.
+fn valid_key(key: String) -> Option<String> {
+    let mut chars = key.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        let printable = !c.is_control() && !c.is_whitespace();
+        return (c.is_ascii_alphanumeric() || (!c.is_ascii() && printable)).then_some(key);
+    }
+    let plain = |name: &str| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if !plain(&key) {
+        return None;
+    }
+    if xkb::keysym_from_name(&key, xkb::KEYSYM_NO_FLAGS).raw() != 0 {
+        return Some(key);
+    }
+    let sym = xkb::keysym_from_name(&key, xkb::KEYSYM_CASE_INSENSITIVE);
+    (sym.raw() != 0)
+        .then(|| xkb::keysym_get_name(sym))
+        .filter(|name| plain(name))
+}
+
 /// The locale key (under `global_shortcuts.keys`) of a canonical key name whose label is
 /// written differently on keyboards in other languages (Invio, Canc, Pag su in Italian).
 fn key_label(key: &str) -> Option<&'static str> {
@@ -216,7 +242,8 @@ fn modifier(name: &str, into: &mut Modifiers) -> bool {
 
 impl Trigger {
     /// Reads a trigger written for the XDG spec or for niri; `None` when it does not name a
-    /// key, or a modifier is unknown.
+    /// key, a modifier is unknown, or the key is not a keysym name or a letter (applications
+    /// choose this text, and it ends up in the compositors' command and config languages).
     pub fn parse(text: &str) -> Option<Self> {
         let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
         let key = parts.pop().filter(|k| !k.is_empty())?;
@@ -229,11 +256,12 @@ impl Trigger {
         }
         Some(Self {
             modifiers,
-            key: canonical_key(key),
+            key: valid_key(canonical_key(key))?,
         })
     }
 
-    /// The trigger of a key press as gpui reports it; `None` for a modifier pressed alone.
+    /// The trigger of a key press as gpui reports it; `None` for a modifier pressed alone and
+    /// for a key that has no name a bind could carry.
     pub fn from_keystroke(keystroke: &Keystroke) -> Option<Self> {
         if MODIFIER_KEYS.contains(&keystroke.key.as_str()) || keystroke.key.is_empty() {
             return None;
@@ -246,7 +274,7 @@ impl Trigger {
                 shift: m.shift,
                 logo: m.platform,
             },
-            key: canonical_key(&keystroke.key),
+            key: valid_key(canonical_key(&keystroke.key))?,
         })
     }
 
@@ -359,10 +387,11 @@ impl Trigger {
             out.push_str(name);
             out.push('+');
         }
-        if self.key.len() == 1 {
-            out.push_str(&self.key.to_ascii_uppercase());
+        let key = self.xkb_key();
+        if key.len() == 1 {
+            out.push_str(&key.to_ascii_uppercase());
         } else {
-            out.push_str(&self.key);
+            out.push_str(&key);
         }
         out
     }
@@ -512,6 +541,111 @@ mod tests {
     fn malformed_triggers_are_refused() {
         for bad in ["", "CTRL+", "+a", "HYPER+a", "CTRL+SHIFT", "Alt", "CTRL++a"] {
             assert_eq!(Trigger::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    /// Keys the applications choose reach `bindsym` commands, Hyprland's `bind` lines and the
+    /// unquoted node names of niri's KDL, so only key names may pass.
+    #[test]
+    fn keys_that_are_not_key_names_are_refused() {
+        let hostile = [
+            "a, exec, evil",
+            "a; exec touch /tmp/x",
+            "a\" exec touch /tmp/x",
+            "a' ; exec evil",
+            "CTRL+a\nbind = , a, exec, evil",
+            "CTRL+a\rexec evil",
+            "CTRL+a }\n    bind { spawn \"evil\" }",
+            "CTRL+a { spawn \"evil\"; }",
+            "CTRL+{a}",
+            "CTRL+a b",
+            "CTRL+a\tb",
+            "CTRL+$(evil)",
+            "CTRL+`evil`",
+            "CTRL+[con_id=1] kill",
+            "CTRL+a\\",
+            "CTRL+/- a",
+            "CTRL+a=b",
+            "CTRL+\u{0}",
+            "CTRL+\u{7f}",
+            "CTRL+\u{2028}",
+            "CTRL+\u{85}",
+            "CTRL+\u{a0}",
+            "CTRL+NoSuchKeysym",
+            "CTRL+XF86NoSuchKey",
+            "CTRL+\u{e9}\u{e9}",
+        ];
+        for text in hostile {
+            assert_eq!(Trigger::parse(text), None, "{text:?}");
+        }
+        for key in ["a, exec, evil", "a;b", "a\"b", "a\nb", "a}b", "\u{0}"] {
+            let stroke = Keystroke {
+                key: key.into(),
+                ..Keystroke::default()
+            };
+            assert_eq!(Trigger::from_keystroke(&stroke), None, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn real_key_names_are_still_taken_and_print_safely_for_every_compositor() {
+        let keys = [
+            "a",
+            "Z",
+            "5",
+            "F5",
+            "F24",
+            "Return",
+            "enter",
+            "space",
+            "comma",
+            "period",
+            "semicolon",
+            "plus",
+            "minus",
+            "apostrophe",
+            "quotedbl",
+            "braceleft",
+            "bar",
+            "backslash",
+            "Page_Up",
+            "Prior",
+            "KP_5",
+            "KP_Enter",
+            "Cyrillic_ya",
+            "XF86AudioPlay",
+            "XF86MonBrightnessUp",
+            "U00E9",
+            "udiaeresis",
+            "\u{e9}",
+            "\u{44f}",
+            "\u{65e5}",
+            "\u{20ac}",
+            "RETURN",
+            "cyrillic_YA",
+            ",",
+            ";",
+            "'",
+            "\"",
+            "{",
+            "}",
+            "|",
+            "\\",
+            "$",
+            "`",
+        ];
+        let safe = |text: &str| {
+            text.chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '+' | ' '))
+        };
+        for key in keys {
+            let trigger = Trigger::parse(&format!("CTRL+ALT+{key}"))
+                .unwrap_or_else(|| panic!("{key:?} should be a key"));
+            let (mods, hypr_key) = trigger.hyprland();
+            for text in [trigger.sway(), trigger.niri(), mods, hypr_key] {
+                assert!(safe(&text), "{key:?} became {text:?}");
+            }
+            assert_eq!(Trigger::parse(&trigger.xdg()), Some(trigger));
         }
     }
 

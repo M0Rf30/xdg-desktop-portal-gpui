@@ -577,6 +577,9 @@ fn hypr_apply(windows: &mut Windows, event: &str, data: &str) -> bool {
             for (id, window) in windows.iter_mut() {
                 window.focused = Some(*id) == focus;
             }
+            // A window that takes the focus without being in the table was not yet mapped
+            // when its `openwindow` was answered, so the table is stale.
+            return focus.is_some_and(|id| !windows.contains_key(&id));
         }
         _ => {}
     }
@@ -1159,6 +1162,9 @@ mod tests {
             "openwindow",
             "55d0c5a43440,2,kitty,kitty"
         ));
+        // Focus on a window the table lacks (its `openwindow` came before it was mapped).
+        assert!(hypr_apply(&mut windows, "activewindowv2", "55d0c5a43440"));
+        assert!(!hypr_apply(&mut windows, "activewindowv2", "55d0c5a3f9a0"));
     }
 
     #[test]

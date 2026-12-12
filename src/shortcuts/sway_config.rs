@@ -8,7 +8,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 /// How deep `include` lines are followed.
@@ -61,20 +61,40 @@ fn substitute(text: &str, vars: &HashMap<String, String>) -> String {
     out
 }
 
-/// The canonical combinations the default mode of `config` binds with `bindsym`. `include`
-/// turns the argument of an `include` line into the texts of the files it names.
-pub fn bindings(config: &str, include: &mut dyn FnMut(&str) -> Vec<String>) -> HashSet<String> {
+/// A file an `include` line named.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Included {
+    /// The directory the file is in: sway resolves a relative `include` of the file against it.
+    pub dir: PathBuf,
+    /// The text of the file.
+    pub text: String,
+}
+
+/// Where sway looks for its config and for what a relative `include` of it names.
+pub fn config_dir() -> PathBuf {
+    super::config_home().join("sway")
+}
+
+/// The canonical combinations the default mode of `config`, a file in `base`, binds with
+/// `bindsym`. `include` turns the argument of an `include` line and the directory of the file
+/// holding it into the files it names.
+pub fn bindings(
+    config: &str,
+    base: &Path,
+    include: &mut dyn FnMut(&str, &Path) -> Vec<Included>,
+) -> HashSet<String> {
     let mut found = HashSet::new();
     let mut vars = HashMap::new();
-    scan(config, &mut vars, &mut found, include, 0);
+    scan(config, base, &mut vars, &mut found, include, 0);
     found
 }
 
 fn scan(
     config: &str,
+    base: &Path,
     vars: &mut HashMap<String, String>,
     found: &mut HashSet<String>,
-    include: &mut dyn FnMut(&str) -> Vec<String>,
+    include: &mut dyn FnMut(&str, &Path) -> Vec<Included>,
     depth: usize,
 ) {
     // Inside `mode "x" {`, `bar {` and the like the binds are not the default mode's.
@@ -108,8 +128,8 @@ fn scan(
             }
             "include" if depth < MAX_DEPTH => {
                 let pattern = substitute(line["include".len()..].trim(), vars);
-                for text in include(&pattern) {
-                    scan(&text, vars, found, include, depth + 1);
+                for file in include(&pattern, base) {
+                    scan(&file.text, &file.dir, vars, found, include, depth + 1);
                 }
             }
             "bindsym" => {
@@ -136,18 +156,18 @@ fn wildcard(pattern: &[char], name: &[char]) -> bool {
     }
 }
 
-/// The texts of the files an `include` line of the user's config names: `~` and `$VAR` are
-/// expanded, a relative path is looked up in sway's config directory, and `*` and `?` work in
-/// the file name.
-pub fn read_includes(pattern: &str) -> Vec<String> {
+/// The files an `include` line in a file of the directory `base` names: `~` and `$VAR` are
+/// expanded, a relative path is looked up in `base`, and `*` and `?` work in the file name.
+/// A symlink counts as the file it points to, whose directory is the one its own relative
+/// includes are looked up in.
+pub fn read_includes(pattern: &str, base: &Path) -> Vec<Included> {
     let pattern = pattern.trim().trim_matches(|c| c == '"' || c == '\'');
-    let path = expand(pattern);
-    let (dir, name) = match path.rsplit_once('/') {
-        Some((dir, name)) => (PathBuf::from(if dir.is_empty() { "/" } else { dir }), name),
-        None => return Vec::new(),
+    let path = expand(pattern, base);
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return Vec::new();
     };
     let pattern: Vec<char> = name.chars().collect();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
@@ -161,12 +181,17 @@ pub fn read_includes(pattern: &str) -> Vec<String> {
     files.sort();
     files
         .into_iter()
-        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .filter_map(|file| {
+            let text = std::fs::read_to_string(&file).ok()?;
+            let real = std::fs::canonicalize(&file).unwrap_or(file);
+            let dir = real.parent()?.to_path_buf();
+            Some(Included { dir, text })
+        })
         .collect()
 }
 
-/// `~`, `$VAR` and `${VAR}` expanded, and a relative path put under `$XDG_CONFIG_HOME/sway`.
-fn expand(pattern: &str) -> String {
+/// `~`, `$VAR` and `${VAR}` expanded, and a relative path put under `base`.
+fn expand(pattern: &str, base: &Path) -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
     let mut text = match pattern.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{home}{rest}"),
@@ -188,19 +213,26 @@ fn expand(pattern: &str) -> String {
         let value = std::env::var(&name).unwrap_or_default();
         text.replace_range(start..end, &value);
     }
-    if text.starts_with('/') {
-        text
-    } else {
-        format!("{}/sway/{text}", super::config_home().display())
-    }
+    base.join(text)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn none(_: &str) -> Vec<String> {
+    fn none(_: &str, _: &Path) -> Vec<Included> {
         Vec::new()
+    }
+
+    fn base() -> PathBuf {
+        PathBuf::from("/home/u/.config/sway")
+    }
+
+    fn included(text: &str) -> Included {
+        Included {
+            dir: base(),
+            text: text.to_owned(),
+        }
     }
 
     #[test]
@@ -244,7 +276,7 @@ bindsym --release $mod+Shift+e exec swaynag
 bindsym --locked XF86AudioMute exec pactl
 bindcode 133 exec foo
 ";
-        let found = bindings(config, &mut none);
+        let found = bindings(config, &base(), &mut none);
         assert_eq!(
             found,
             HashSet::from([
@@ -258,7 +290,7 @@ bindcode 133 exec foo
     #[test]
     fn longer_variable_names_win_over_their_prefixes() {
         let config = "set $m Mod1\nset $mod Mod4\nbindsym $mod+x exec y\nbindsym $m+x exec y\n";
-        let found = bindings(config, &mut none);
+        let found = bindings(config, &base(), &mut none);
         assert!(found.contains("logo+x"));
         assert!(found.contains("alt+x"));
     }
@@ -276,19 +308,19 @@ bar {
 }
 bindsym $mod+r mode \"resize\"
 ";
-        let found = bindings(config, &mut none);
+        let found = bindings(config, &base(), &mut none);
         assert_eq!(found, HashSet::from(["logo+r".to_owned()]));
     }
 
     #[test]
     fn included_files_are_read_with_the_variables_so_far() {
         let mut asked = Vec::new();
-        let mut include = |pattern: &str| {
+        let mut include = |pattern: &str, _: &Path| {
             asked.push(pattern.to_owned());
-            vec!["bindsym $mod+b exec browser\n".to_owned()]
+            vec![included("bindsym $mod+b exec browser\n")]
         };
         let config = "set $mod Mod4\ninclude /etc/sway/config.d/*\nbindsym $mod+t exec term\n";
-        let found = bindings(config, &mut include);
+        let found = bindings(config, &base(), &mut include);
         assert_eq!(asked, ["/etc/sway/config.d/*"]);
         assert_eq!(
             found,
@@ -298,9 +330,53 @@ bindsym $mod+r mode \"resize\"
 
     #[test]
     fn an_include_that_includes_itself_ends() {
-        let mut include = |_: &str| vec!["include loop\nbindsym Mod4+x exec y\n".to_owned()];
-        let found = bindings("include loop\n", &mut include);
+        let mut include =
+            |_: &str, _: &Path| vec![included("include loop\nbindsym Mod4+x exec y\n")];
+        let found = bindings("include loop\n", &base(), &mut include);
         assert_eq!(found, HashSet::from(["logo+x".to_owned()]));
+    }
+
+    #[test]
+    fn an_include_is_asked_for_in_the_directory_of_the_file_that_has_it() {
+        let nested = base().join("sub");
+        let mut asked = Vec::new();
+        let mut include = |pattern: &str, from: &Path| {
+            asked.push((pattern.to_owned(), from.to_path_buf()));
+            match pattern {
+                "sub/a.conf" => vec![Included {
+                    dir: base().join("sub"),
+                    text: "include b.conf\n".to_owned(),
+                }],
+                _ => vec![included("bindsym Mod1+F7 exec y\n")],
+            }
+        };
+        let found = bindings("include sub/a.conf\n", &base(), &mut include);
+        assert_eq!(
+            asked,
+            [
+                ("sub/a.conf".to_owned(), base()),
+                ("b.conf".to_owned(), nested)
+            ]
+        );
+        assert_eq!(found, HashSet::from(["alt+f7".to_owned()]));
+    }
+
+    /// `sub/b.conf` is what `sub/a.conf` includes, not the `b.conf` next to the main config,
+    /// also when `a.conf` is reached through a symlink.
+    #[test]
+    fn nested_relative_includes_read_the_file_sway_reads() {
+        let dir = std::env::temp_dir().join(format!("xdpg-swaycfg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("b.conf"), "bindsym Mod1+F8 exec decoy\n").unwrap();
+        std::fs::write(dir.join("sub/b.conf"), "bindsym Mod1+F7 exec nested\n").unwrap();
+        std::fs::write(dir.join("sub/a.conf"), "include b.conf\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("sub/a.conf"), dir.join("link.conf")).unwrap();
+        let direct = bindings("include sub/a.conf\n", &dir, &mut read_includes);
+        let linked = bindings("include link.conf\n", &dir, &mut read_includes);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(direct, HashSet::from(["alt+f7".to_owned()]));
+        assert_eq!(linked, HashSet::from(["alt+f7".to_owned()]));
     }
 
     #[test]

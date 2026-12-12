@@ -1,11 +1,20 @@
 //! The Hyprland backend: binds made at run time over Hyprland's command socket.
 //!
-//! `keyword bind` takes a bind like a line of `hyprland.conf` and needs no file. A shortcut is
-//! two binds sent in one `[[BATCH]]`: `bind` runs `exec EXE --activate APP SHORTCUT` on the
-//! press and `bindr` runs `--deactivate` on the release, so the portal sees real key
-//! releases ([`Mode::PressRelease`]). `keyword unbind MODS, KEY` takes both back. The answer
-//! to a batch says `ok` for each command and an error text otherwise; anything else refuses
-//! the shortcut.
+//! A shortcut is two binds: one runs `EXE --activate APP SHORTCUT` on the press and one
+//! `--deactivate` on the release, so the portal sees real key releases
+//! ([`Mode::PressRelease`]). Hyprland has two ways to make them at run time, and
+//! [`Hyprland::prepare`] asks which one the running Hyprland speaks:
+//!
+//! - Hyprland 0.55 and later read a Lua config and dropped the old command language.
+//!   `eval` runs a Lua string: `hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd(...))` and
+//!   `hl.bind(..., {release = true})`, both in one `eval`, and `hl.unbind("SUPER + SHIFT + T")`
+//!   takes them back. The answer is `ok` or `error: ...`. These binds carry
+//!   [`MARK`] as their description, which is how `j/binds` tells them from the user's: a
+//!   Lua bind lists a reference where the old ones listed the command.
+//! - Earlier versions take `keyword bind` like a line of `hyprland.conf`: two commands sent in
+//!   one `[[BATCH]]`, `bind` for the press and `bindr` for the release, and `keyword unbind
+//!   MODS, KEY` takes both back. The answer to a batch says `ok` for each command and an
+//!   error text otherwise; anything else refuses the shortcut.
 //!
 //! Hyprland drops runtime binds when it reloads its config and announces it with a
 //! `configreloaded` event on its event socket: [`watch`] reports it and the engine makes the
@@ -15,9 +24,11 @@
 //! looks at `j/binds` first and refuses a key the user's config binds. A bind of its own
 //! that a crashed portal left behind is removed before the key is bound again.
 //!
-//! Application and shortcut ids reach Hyprland's config parser, where `,` separates the
-//! fields and `;` the commands of a batch, and then a shell. They are sent hex-encoded when
-//! they are not plain ([`super::args`]), and the executable's path must be plain too.
+//! Application and shortcut ids reach Hyprland's config parser (`,` separates the fields and
+//! `;` the commands of a batch) or its Lua interpreter (a string literal), and then a shell.
+//! They are sent hex-encoded when they are not plain ([`super::args`]), the executable's path
+//! must be plain too, and a key name is only accepted when it is a keysym-like word: the
+//! name comes from the application's preferred trigger.
 
 use std::{collections::HashSet, io, path::Path, sync::mpsc, time::Duration};
 
@@ -49,12 +60,26 @@ impl Socket for Live {
     }
 }
 
+/// The description of the binds the portal makes in a Lua-configured Hyprland, which `j/binds`
+/// lists back so a bind of the portal's (from this or an earlier run) is told from the user's.
+const MARK: &str = "xdg-desktop-portal-gpui";
+
+/// The command language a Hyprland takes binds in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Dialect {
+    /// `keyword bind` and `keyword unbind`, up to Hyprland 0.54.
+    Keyword,
+    /// `eval` of Lua code, from Hyprland 0.55 on.
+    Lua,
+}
+
 /// A key as Hyprland tells it apart: the modifier mask and the lowercase key name.
 type Key = (u64, String);
 
 /// The binds of one Hyprland.
 pub struct Hyprland<S> {
     socket: S,
+    dialect: Dialect,
     /// The path of the executable as the binds spell it; `None` when it cannot be spelled.
     exe: Option<String>,
     /// Keys the user's config binds (not in a submap).
@@ -94,6 +119,14 @@ fn all_ok(answer: &str) -> bool {
     !answer.trim().is_empty() && answer.replace("ok", "").trim().is_empty()
 }
 
+/// Whether `bind`'s key is a word Hyprland can only read as a key name: the application's
+/// preferred trigger decides what it is, and a `,`, `;` or quote in it would reach Hyprland's
+/// command parser or its Lua interpreter.
+fn spellable(bind: &Bind) -> bool {
+    let key = bind.trigger.hyprland().1;
+    !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// `keyword bind` or `keyword bindr` of `bind`, running `exe` with `event` (`--activate` or
 /// `--deactivate`).
 fn bind_line(keyword: &str, exe: &str, event: &str, bind: &Bind) -> String {
@@ -119,8 +152,42 @@ fn bind_request(exe: &str, bind: &Bind) -> String {
     )
 }
 
+/// The key of `bind` as Lua's `hl.bind` and `hl.unbind` spell it: `SUPER + SHIFT + T`.
+fn lua_keys(bind: &Bind) -> String {
+    let (mods, key) = bind.trigger.hyprland();
+    mods.split_whitespace()
+        .chain([key.as_str()])
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+/// One `hl.bind` of `bind` that runs `exe` with `event`; a release bind when `release`.
+fn lua_bind(exe: &str, event: &str, release: bool, bind: &Bind) -> String {
+    let release = if release { "release = true, " } else { "" };
+    format!(
+        "hl.bind(\"{}\", hl.dsp.exec_cmd(\"{exe} {event} {} {}\"), {{{release}description = \"{MARK}\"}})",
+        lua_keys(bind),
+        args::encode(&bind.app_id),
+        args::encode(&bind.shortcut_id),
+    )
+}
+
+/// The `eval` that makes both binds of `bind`: the press and the release.
+fn lua_bind_request(exe: &str, bind: &Bind) -> String {
+    format!(
+        "eval {} {}",
+        lua_bind(exe, "--activate", false, bind),
+        lua_bind(exe, "--deactivate", true, bind),
+    )
+}
+
+fn lua_unbind_request(bind: &Bind) -> String {
+    format!("eval hl.unbind(\"{}\")", lua_keys(bind))
+}
+
 /// The keys the binds in `listing` (the answer to `j/binds`) use: those of the user's
-/// config, and those that run `exe --activate` or `--deactivate`, which are the portal's.
+/// config, and the portal's own: Lua binds described as [`MARK`], and old-style binds that
+/// run `exe --activate` or `--deactivate`.
 fn keys(listing: &Value, exe: &str) -> (HashSet<Key>, HashSet<Key>) {
     let (mut taken, mut ours) = (HashSet::new(), HashSet::new());
     for entry in listing.as_array().into_iter().flatten() {
@@ -129,10 +196,11 @@ fn keys(listing: &Value, exe: &str) -> (HashSet<Key>, HashSet<Key>) {
         };
         let key = (entry["modmask"].as_u64().unwrap_or(0), key.to_lowercase());
         let arg = entry["arg"].as_str().unwrap_or_default();
-        let is_ours = entry["dispatcher"] == "exec"
+        let runs_exe = entry["dispatcher"] == "exec"
             && [" --activate ", " --deactivate "]
                 .iter()
                 .any(|flag| arg.starts_with(&format!("{exe}{flag}")));
+        let is_ours = entry["description"] == MARK || runs_exe;
         if is_ours {
             ours.insert(key);
         } else if entry["submap"].as_str().unwrap_or_default().is_empty() {
@@ -154,6 +222,7 @@ impl<S: Socket> Hyprland<S> {
         }
         Self {
             socket,
+            dialect: Dialect::Keyword,
             exe: plain,
             taken: HashSet::new(),
             ours: HashSet::new(),
@@ -165,6 +234,25 @@ impl<S: Socket> Hyprland<S> {
             .request(command)
             .map_err(|e| format!("cannot reach Hyprland: {e}"))
     }
+
+    fn unbind_request(&self, bind: &Bind) -> String {
+        match self.dialect {
+            Dialect::Keyword => unbind_line(bind),
+            Dialect::Lua => lua_unbind_request(bind),
+        }
+    }
+
+    /// Learns the dialect: only a Hyprland with a Lua config runs `eval`, which answers `ok`;
+    /// an older one does not know the request. An unreachable Hyprland leaves it as it was.
+    fn detect_dialect(&mut self) {
+        if let Ok(answer) = self.request("eval return true") {
+            self.dialect = if all_ok(&answer) {
+                Dialect::Lua
+            } else {
+                Dialect::Keyword
+            };
+        }
+    }
 }
 
 impl<S: Socket> Binds for Hyprland<S> {
@@ -172,6 +260,7 @@ impl<S: Socket> Binds for Hyprland<S> {
         let Some(exe) = self.exe.clone() else {
             return;
         };
+        self.detect_dialect();
         let listing = self
             .request("j/binds")
             .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()));
@@ -189,6 +278,12 @@ impl<S: Socket> Binds for Hyprland<S> {
         let exe = self.exe.clone().ok_or_else(|| {
             "the portal's executable has a path Hyprland's config language cannot carry".to_owned()
         })?;
+        if !spellable(bind) {
+            return Err(format!(
+                "{} is not a key name Hyprland can be given",
+                bind.trigger.xdg()
+            ));
+        }
         let key = key_of(bind);
         if self.taken.contains(&key) {
             let (mods, key) = bind.trigger.hyprland();
@@ -197,9 +292,13 @@ impl<S: Socket> Binds for Hyprland<S> {
             ));
         }
         if self.ours.remove(&key) {
-            self.request(&unbind_line(bind))?;
+            self.request(&self.unbind_request(bind))?;
         }
-        let answer = self.request(&bind_request(&exe, bind))?;
+        let request = match self.dialect {
+            Dialect::Keyword => bind_request(&exe, bind),
+            Dialect::Lua => lua_bind_request(&exe, bind),
+        };
+        let answer = self.request(&request)?;
         if all_ok(&answer) {
             Ok(())
         } else {
@@ -209,7 +308,10 @@ impl<S: Socket> Binds for Hyprland<S> {
     }
 
     fn unbind(&mut self, bind: &Bind) {
-        match self.request(&unbind_line(bind)) {
+        if !spellable(bind) {
+            return;
+        }
+        match self.request(&self.unbind_request(bind)) {
             Ok(answer) if all_ok(&answer) => {}
             Ok(answer) => log::debug!("unbind {}: {}", bind.trigger.xdg(), answer.trim()),
             Err(e) => log::debug!("unbind {}: {e}", bind.trigger.xdg()),
@@ -379,10 +481,13 @@ mod tests {
     }
 
     /// A Hyprland with a `j/binds` listing, a list of requests it got, and keys it refuses.
+    /// It speaks the `keyword` dialect unless `lua` is set, as an older Hyprland does not know
+    /// `eval`.
     struct Fake {
         listing: String,
         requests: Vec<String>,
         refuses: Vec<&'static str>,
+        lua: bool,
     }
 
     impl Fake {
@@ -391,6 +496,14 @@ mod tests {
                 listing: listing.to_string(),
                 requests: Vec::new(),
                 refuses: Vec::new(),
+                lua: false,
+            }
+        }
+
+        fn lua(listing: Value) -> Self {
+            Self {
+                lua: true,
+                ..Self::new(listing)
             }
         }
     }
@@ -401,8 +514,15 @@ mod tests {
             if command == "j/binds" {
                 return Ok(self.listing.clone());
             }
+            if command.starts_with("eval ") && !self.lua {
+                return Ok("unknown request".into());
+            }
             if self.refuses.iter().any(|k| command.contains(k)) {
-                return Ok("ok\n\nInvalid key".into());
+                return Ok(if self.lua {
+                    "error: hl.bind: failed to create bind: Unknown key".into()
+                } else {
+                    "ok\n\nInvalid key".into()
+                });
             }
             Ok(if command.starts_with("[[BATCH]]") {
                 "ok\n\nok".into()
@@ -419,23 +539,23 @@ mod tests {
     fn requests(engine: &mut Engine<Hyprland<Fake>>) -> Vec<String> {
         std::mem::take(&mut engine.binds_mut().socket.requests)
             .into_iter()
-            .filter(|r| r != "j/binds")
+            .filter(|r| r != "j/binds" && r != "eval return true")
             .collect()
     }
 
     #[test]
     fn a_refused_bind_is_reported_and_removed() {
         let mut fake = Fake::new(json!([]));
-        fake.refuses.push("Nokey");
+        fake.refuses.push("Hyper_L");
         let mut engine = engine(fake);
-        let refused = engine.set(vec![bind("ok", "LOGO+a"), bind("bad", "LOGO+Nokey")]);
-        assert_eq!(refused, [bind("bad", "LOGO+Nokey")]);
+        let refused = engine.set(vec![bind("ok", "LOGO+a"), bind("bad", "LOGO+Hyper_L")]);
+        assert_eq!(refused, [bind("bad", "LOGO+Hyper_L")]);
         let sent = requests(&mut engine);
         assert_eq!(sent.len(), 3);
         assert!(sent[0].starts_with("[[BATCH]]keyword bind SUPER, A,"));
-        assert!(sent[1].starts_with("[[BATCH]]keyword bind SUPER, Nokey,"));
+        assert!(sent[1].starts_with("[[BATCH]]keyword bind SUPER, Hyper_L,"));
         // What the failed batch may have left is taken back.
-        assert_eq!(sent[2], "keyword unbind SUPER, Nokey");
+        assert_eq!(sent[2], "keyword unbind SUPER, Hyper_L");
     }
 
     #[test]
@@ -500,6 +620,185 @@ mod tests {
         let mut engine = Engine::new(Hyprland::new(Fake::new(json!([])), Path::new("/opt/a,b/x")));
         assert_eq!(engine.set(vec![bind("a", "LOGO+a")]), [bind("a", "LOGO+a")]);
         assert!(engine.binds_mut().socket.requests.is_empty());
+    }
+
+    fn lua_engine(listing: Value) -> Engine<Hyprland<Fake>> {
+        engine(Fake::lua(listing))
+    }
+
+    #[test]
+    fn a_lua_shortcut_is_one_eval_of_a_press_and_a_release_bind() {
+        let b = bind("toggle", "LOGO+SHIFT+t");
+        assert_eq!(
+            lua_bind_request(EXE, &b),
+            "eval hl.bind(\"SUPER + SHIFT + T\", hl.dsp.exec_cmd(\
+             \"/usr/bin/xdg-desktop-portal-gpui --activate org.example.App toggle\"), \
+             {description = \"xdg-desktop-portal-gpui\"}) \
+             hl.bind(\"SUPER + SHIFT + T\", hl.dsp.exec_cmd(\
+             \"/usr/bin/xdg-desktop-portal-gpui --deactivate org.example.App toggle\"), \
+             {release = true, description = \"xdg-desktop-portal-gpui\"})"
+        );
+        assert_eq!(
+            lua_unbind_request(&b),
+            "eval hl.unbind(\"SUPER + SHIFT + T\")"
+        );
+        assert_eq!(lua_keys(&bind("m", "XF86AudioMute")), "XF86AudioMute");
+        assert_eq!(lua_keys(&bind("c", "CTRL+KP_5")), "CTRL + KP_5");
+    }
+
+    #[test]
+    fn the_dialect_follows_whether_hyprland_runs_eval() {
+        let mut old = engine(Fake::new(json!([])));
+        old.set(vec![bind("a", "LOGO+a")]);
+        assert_eq!(old.binds_mut().dialect, Dialect::Keyword);
+        let mut new = lua_engine(json!([]));
+        new.set(vec![bind("a", "LOGO+a")]);
+        assert_eq!(new.binds_mut().dialect, Dialect::Lua);
+        let sent = requests(&mut new);
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].starts_with("eval hl.bind(\"SUPER + A\""));
+    }
+
+    #[test]
+    fn lua_binds_are_told_from_the_users_by_their_description() {
+        let listing = json!([
+            {"modmask": 64, "submap": "", "key": "Q", "description": "",
+             "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "6"},
+            {"modmask": 64, "submap": "", "key": "T", "description": MARK,
+             "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "7", "release": true},
+            // A user bind that merely has a description is the user's.
+            {"modmask": 4, "submap": "", "key": "R", "description": "reload",
+             "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "8"},
+        ]);
+        let (taken, ours) = keys(&listing, EXE);
+        assert_eq!(
+            taken,
+            HashSet::from([(64, "q".to_owned()), (4, "r".to_owned())])
+        );
+        assert_eq!(ours, HashSet::from([(64, "t".to_owned())]));
+    }
+
+    #[test]
+    fn a_refused_lua_bind_is_reported_and_removed() {
+        let mut fake = Fake::lua(json!([]));
+        fake.refuses.push("Hyper_L");
+        let mut engine = engine(fake);
+        let refused = engine.set(vec![bind("ok", "LOGO+a"), bind("bad", "LOGO+Hyper_L")]);
+        assert_eq!(refused, [bind("bad", "LOGO+Hyper_L")]);
+        let sent = requests(&mut engine);
+        assert_eq!(sent.len(), 3);
+        assert!(sent[1].starts_with("eval hl.bind(\"SUPER + Hyper_L\""));
+        // What the failed eval may have left is taken back.
+        assert_eq!(sent[2], "eval hl.unbind(\"SUPER + Hyper_L\")");
+    }
+
+    #[test]
+    fn a_lua_bind_a_crashed_portal_left_is_replaced_and_the_users_key_is_kept() {
+        let listing = json!([
+            {"modmask": 64, "submap": "", "key": "A", "description": MARK,
+             "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "7"},
+            {"modmask": 64, "submap": "", "key": "RETURN", "description": "",
+             "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "6"},
+        ]);
+        let mut engine = lua_engine(listing);
+        let refused = engine.set(vec![bind("a", "LOGO+a"), bind("term", "LOGO+Return")]);
+        assert_eq!(refused, [bind("term", "LOGO+Return")]);
+        let sent = requests(&mut engine);
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0], "eval hl.unbind(\"SUPER + A\")");
+        assert!(sent[1].starts_with("eval hl.bind(\"SUPER + A\""));
+    }
+
+    #[test]
+    fn nothing_the_application_names_can_inject_a_command_or_lua_code() {
+        for dialect_fake in [Fake::new(json!([])), Fake::lua(json!([]))] {
+            let mut engine = engine(dialect_fake);
+            // Ids are hex-encoded when they are not plain.
+            let hostile = bind_of("x\"); os.execute(\"evil\") --", "x, exec, evil;", "LOGO+a");
+            assert!(engine.set(vec![hostile]).is_empty());
+            for request in requests(&mut engine) {
+                assert!(!request.contains("os.execute"), "{request:?}");
+                assert!(!request.contains("evil"), "{request:?}");
+            }
+            // The key name is the application's preferred trigger; one that is not a key
+            // name does not parse (see the trigger tests), so no bind can carry it.
+            for key in [
+                "a\"), os.execute(\"evil\") --",
+                "a, exec, evil",
+                "a; keyword exec evil",
+                "a\nkeyword exec evil",
+                "a)",
+            ] {
+                assert_eq!(Trigger::parse(&format!("LOGO+{key}")), None, "{key:?}");
+            }
+        }
+    }
+
+    /// The keys `j/binds` lists, as `(modmask, key, release, description)`.
+    fn listed() -> Vec<(u64, String, bool, String)> {
+        let binds = ipc::request_json("j/binds").unwrap();
+        binds
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| {
+                (
+                    b["modmask"].as_u64().unwrap(),
+                    b["key"].as_str().unwrap().to_owned(),
+                    b["release"].as_bool().unwrap_or(false),
+                    b["description"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    /// Needs a running Hyprland 0.55 or newer (configured in Lua) whose bind `SUPER+F10` is
+    /// free and whose `$XDG_RUNTIME_DIR`, `HYPRLAND_INSTANCE_SIGNATURE` are in the environment.
+    /// It binds, lists, refuses and removes shortcuts for real; it leaves no bind behind.
+    #[test]
+    #[ignore = "needs a running Hyprland 0.55 or newer"]
+    fn live_binds_are_made_listed_refused_and_removed() {
+        let mut engine = Engine::new(Hyprland::new(Live, Path::new(EXE)));
+        let mine = bind("toggle", "LOGO+F9");
+        assert!(engine.set(vec![mine.clone()]).is_empty());
+        assert_eq!(engine.binds_mut().dialect, Dialect::Lua);
+        let ours: Vec<_> = listed()
+            .into_iter()
+            .filter(|(_, key, _, description)| key == "F9" && description == MARK)
+            .collect();
+        // One bind for the press and one for the release.
+        assert_eq!(
+            ours.iter().map(|b| (b.0, b.2)).collect::<Vec<_>>(),
+            [(64, false), (64, true)]
+        );
+
+        // A key the user bound is not taken, and stays theirs.
+        ipc::request(
+            "eval hl.bind(\"SUPER + F10\", hl.dsp.exec_cmd(\"true\"), {description = \"user\"})",
+        )
+        .unwrap();
+        let theirs = bind("clash", "LOGO+F10");
+        assert_eq!(engine.set(vec![mine.clone(), theirs.clone()]), [theirs]);
+        assert!(
+            listed()
+                .iter()
+                .any(|(_, key, _, description)| key == "F10" && description == "user")
+        );
+        assert!(
+            !listed()
+                .iter()
+                .any(|(_, key, _, description)| key == "F10" && description == MARK)
+        );
+        ipc::request("eval hl.unbind(\"SUPER + F10\")").unwrap();
+
+        // A key name that is code is refused before Hyprland is asked.
+        let hostile = bind("evil", "LOGO+a\"), os.execute(\"x\") --");
+        assert_eq!(engine.set(vec![hostile.clone()]), [hostile]);
+        assert!(
+            !listed()
+                .iter()
+                .any(|(_, key, _, description)| key == "F9" && description == MARK)
+        );
     }
 
     #[test]

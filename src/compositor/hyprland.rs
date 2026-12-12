@@ -32,7 +32,8 @@ fn socket(name: &str) -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("Hyprland's IPC socket is not found"))
 }
 
-/// Sends `command` (`j/clients`, `keyword bind ...`, `[[BATCH]]a;b`) and returns the answer.
+/// Sends `command` (`j/clients`, `eval hl.bind(...)`, `[[BATCH]]a;b`) and returns the answer.
+/// A batch answers each command in turn, the answers separated by a blank line.
 pub fn request(command: &str) -> io::Result<String> {
     let mut stream = UnixStream::connect(socket(".socket.sock")?)?;
     stream.set_read_timeout(Some(super::IPC_TIMEOUT))?;
@@ -58,4 +59,54 @@ pub fn events() -> io::Result<impl Iterator<Item = io::Result<(String, String)>>
             None => (line, String::new()),
         })
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::mpsc, time::Duration};
+
+    use super::*;
+    use crate::compositor::{Compositor, current};
+
+    /// Needs a running Hyprland whose IPC sockets are in `$XDG_RUNTIME_DIR/hypr` (a nested one
+    /// is fine) and no `NIRI_SOCKET` in the environment.
+    #[test]
+    #[ignore = "needs a running Hyprland"]
+    fn live_the_session_is_detected_and_answers_json() {
+        assert_eq!(current(), Compositor::Hyprland);
+        let version = request_json("j/version").unwrap();
+        assert!(version["tag"].is_string(), "{version}");
+        assert!(request_json("j/clients").unwrap().is_array());
+        assert!(request_json("j/monitors").unwrap().is_array());
+    }
+
+    /// A `[[BATCH]]` answers each command in order, so `all_ok` can tell a refused bind from
+    /// a granted one.
+    #[test]
+    #[ignore = "needs a running Hyprland"]
+    fn live_a_batch_answers_every_command() {
+        let answer = request("[[BATCH]]j/version;nosuchcommand").unwrap();
+        assert!(answer.contains("\"tag\""), "{answer}");
+        assert!(answer.trim_end().ends_with("unknown request"), "{answer}");
+    }
+
+    /// Reloading the configuration is announced on the event stream.
+    #[test]
+    #[ignore = "needs a running Hyprland whose configuration may be reloaded"]
+    fn live_events_announce_a_reload() {
+        let events = events().unwrap();
+        let (seen, found) = mpsc::channel();
+        std::thread::spawn(move || {
+            for (name, _) in events.flatten() {
+                if name == "configreloaded" {
+                    let _ = seen.send(());
+                    return;
+                }
+            }
+        });
+        request("reload").unwrap();
+        found
+            .recv_timeout(Duration::from_secs(5))
+            .expect("configreloaded");
+    }
 }

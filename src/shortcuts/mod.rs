@@ -10,7 +10,8 @@
 //! * niri has only its config: the portal owns a file of binds ([`file`]) that the user's
 //!   config includes ([`niri`], [`kdl`]).
 //! * sway takes `bindsym` at run time over its IPC ([`sway`], [`sway_config`]).
-//! * Hyprland takes `keyword bind` at run time over its socket ([`hyprland`]).
+//! * Hyprland takes binds at run time over its socket: Lua `eval` (`hl.bind`) from Hyprland
+//!   0.55 on, `keyword bind` before ([`hyprland`]).
 //! * Any other compositor has no way to grab keys the portal could use, so it has no
 //!   backend: `CreateSession` answers with a failure and applications fall back to their
 //!   own key handling.

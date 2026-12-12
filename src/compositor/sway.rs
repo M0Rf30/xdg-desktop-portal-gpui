@@ -150,4 +150,72 @@ mod tests {
         assert_eq!(kind, GET_TREE);
         assert_eq!(value["major"], 1);
     }
+
+    /// Needs a running sway (`SWAYSOCK` and `WAYLAND_DISPLAY` name it), for example a headless
+    /// one with two outputs of different scales: the layout the Wayland protocols report must
+    /// be the layout sway itself has.
+    #[test]
+    #[ignore = "needs a running sway"]
+    fn the_protocol_layout_is_the_layout_sway_has() {
+        // `GET_OUTPUTS`, which nothing but this test sends.
+        let reply = Ipc::connect()
+            .expect("sway's socket")
+            .request(3, "")
+            .expect("sway lists its outputs");
+        let mut sway: Vec<(String, i64, i64, i64, i64, f64)> = reply
+            .as_array()
+            .expect("an array of outputs")
+            .iter()
+            .filter(|o| o["active"].as_bool() == Some(true))
+            .map(|o| {
+                let rect = &o["rect"];
+                (
+                    o["name"].as_str().expect("a name").to_owned(),
+                    rect["x"].as_i64().expect("x"),
+                    rect["y"].as_i64().expect("y"),
+                    rect["width"].as_i64().expect("width"),
+                    rect["height"].as_i64().expect("height"),
+                    o["scale"].as_f64().expect("a scale"),
+                )
+            })
+            .collect();
+        let mut ours: Vec<_> = crate::outputs::list()
+            .expect("the outputs")
+            .into_iter()
+            .map(|o| {
+                let scale = o.scale();
+                (
+                    o.name,
+                    i64::from(o.x),
+                    i64::from(o.y),
+                    i64::from(o.width),
+                    i64::from(o.height),
+                    scale,
+                )
+            })
+            .collect();
+        sway.sort_by(|a, b| a.0.cmp(&b.0));
+        ours.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            sway.len(),
+            ours.len(),
+            "the same outputs: {sway:?} {ours:?}"
+        );
+        for (theirs, ours) in sway.iter().zip(&ours) {
+            assert_eq!(theirs.0, ours.0);
+            assert_eq!(
+                (theirs.1, theirs.2, theirs.3, theirs.4),
+                (ours.1, ours.2, ours.3, ours.4),
+                "the rectangle of {}",
+                theirs.0
+            );
+            assert!(
+                (theirs.5 - ours.5).abs() < 0.01,
+                "the scale of {}: {} against {}",
+                theirs.0,
+                theirs.5,
+                ours.5
+            );
+        }
+    }
 }
