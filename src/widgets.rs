@@ -7,9 +7,10 @@
 use std::{borrow::Cow, path::PathBuf};
 
 use gpui::{
-    AnyElement, AssetSource, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ObjectFit, ParentElement, Rems, Rgba, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, StyledImage, Transformation, div, img, prelude::FluentBuilder, px, rems, svg,
+    Anchor, AnyElement, AssetSource, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, Pixels, Rems, Rgba, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, StyledImage, Transformation, anchored, deferred, div, img,
+    prelude::FluentBuilder, px, rems, svg,
 };
 
 use crate::theme::Theme;
@@ -92,6 +93,41 @@ pub trait Mirrored: Styled + Sized {
 }
 
 impl<T: Styled> Mirrored for T {}
+
+/// Which side of its parent a [`popover`] opens on.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Opens {
+    /// Under the parent: its top edge is `gap` below the parent's top edge.
+    Below,
+    /// Over the parent: its bottom edge is `gap` above the parent's top edge.
+    Above,
+}
+
+/// Opens `popup` over the other content, aligned with the leading edge of its parent, which
+/// must be positioned (`.relative()`): the left edge in a left-to-right language and the right
+/// edge in a right-to-left one, as a GTK menu does. `gap` is the distance from the parent's top
+/// edge to the popup's near edge.
+pub fn popover(popup: impl IntoElement, opens: Opens, gap: Pixels) -> impl IntoElement {
+    let rtl = crate::i18n::rtl();
+    let anchor = match (opens, rtl) {
+        (Opens::Below, false) => Anchor::TopLeft,
+        (Opens::Below, true) => Anchor::TopRight,
+        (Opens::Above, false) => Anchor::BottomLeft,
+        (Opens::Above, true) => Anchor::BottomRight,
+    };
+    // A zero-sized marker on the leading edge: the anchored popup is laid out at its origin.
+    div()
+        .absolute()
+        .top(gap)
+        .map(|marker| {
+            if rtl {
+                marker.right_0()
+            } else {
+                marker.left_0()
+            }
+        })
+        .child(deferred(anchored().anchor(anchor).child(popup)).priority(1))
+}
 
 /// A tinted SVG from `assets/icons`.
 pub fn icon(name: &str, size: f32, color: Rgba) -> impl IntoElement {

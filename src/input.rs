@@ -18,7 +18,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::theme::Theme;
+use crate::{memory, theme::Theme};
 
 actions!(
     portal_input,
@@ -287,20 +287,61 @@ impl InputState {
         }
     }
 
+    /// The caret stop one step to the visual `right` or left of byte offset `from`. A
+    /// right-to-left run reads backwards, so this is not always the previous or next boundary.
+    /// Falls back to the logical neighbour before the line has been laid out.
+    fn step(&self, from: usize, right: bool) -> usize {
+        let Some(line) = self.last_layout.as_ref().filter(|l| l.text == self.content) else {
+            return if right {
+                self.next_boundary(from)
+            } else {
+                self.previous_boundary(from)
+            };
+        };
+        let geometry = Geometry::new(line);
+        let mut stops = vec![(0, geometry.x_for_index(0))];
+        let mut at = 0;
+        while at < self.content.len() {
+            at = self.next_boundary(at);
+            stops.push((at, geometry.x_for_index(at)));
+        }
+        stops.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        let Some(position) = stops.iter().position(|(offset, _)| *offset == from) else {
+            return from;
+        };
+        let target = if right {
+            stops.get(position + 1)
+        } else {
+            position.checked_sub(1).and_then(|p| stops.get(p))
+        };
+        target.map_or(from, |(offset, _)| *offset)
+    }
+
+    /// The end of the selection that lies visually to the left, or to the `right`.
+    fn visual_edge(&self, right: bool) -> usize {
+        let (a, b) = (self.selected.start, self.selected.end);
+        let Some(line) = self.last_layout.as_ref().filter(|l| l.text == self.content) else {
+            return if right { b } else { a };
+        };
+        let geometry = Geometry::new(line);
+        let (xa, xb) = (geometry.x_for_index(a), geometry.x_for_index(b));
+        if (xa <= xb) == !right { a } else { b }
+    }
+
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
         let to = if self.selected.is_empty() {
-            self.previous_boundary(self.cursor())
+            self.step(self.cursor(), false)
         } else {
-            self.selected.start
+            self.visual_edge(false)
         };
         self.move_to(to, cx);
     }
 
     fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
         let to = if self.selected.is_empty() {
-            self.next_boundary(self.selected.end)
+            self.step(self.cursor(), true)
         } else {
-            self.selected.end
+            self.visual_edge(true)
         };
         self.move_to(to, cx);
     }
@@ -314,11 +355,11 @@ impl InputState {
     }
 
     fn select_left(&mut self, _: &SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.previous_boundary(self.cursor()), cx);
+        self.select_to(self.step(self.cursor(), false), cx);
     }
 
     fn select_right(&mut self, _: &SelectRight, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.next_boundary(self.cursor()), cx);
+        self.select_to(self.step(self.cursor(), true), cx);
     }
 
     fn select_word_left(&mut self, _: &SelectWordLeft, _: &mut Window, cx: &mut Context<Self>) {
@@ -395,17 +436,19 @@ impl InputState {
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         if !self.selected.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected.clone()].to_string(),
-            ));
+            memory::copy(
+                ClipboardItem::new_string(self.content[self.selected.clone()].to_string()),
+                cx,
+            );
         }
     }
 
     fn cut(&mut self, _: &Cut, _: &mut Window, cx: &mut Context<Self>) {
         if !self.selected.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected.clone()].to_string(),
-            ));
+            memory::copy(
+                ClipboardItem::new_string(self.content[self.selected.clone()].to_string()),
+                cx,
+            );
             self.edit(self.selected.clone(), "", false, cx);
         }
     }
@@ -467,7 +510,11 @@ impl InputState {
         if position.y > bounds.bottom() {
             return self.content.len();
         }
-        line.closest_index_for_x(position.x - bounds.left() + self.scroll_x)
+        let x = f32::from(position.x - bounds.left() + self.scroll_x);
+        if line.text != self.content {
+            return line.closest_index_for_x(px(x));
+        }
+        Geometry::new(line).closest_index_for_x(x)
     }
 
     /// Toggles the caret every [`BLINK`] while the field has the focus.
@@ -668,15 +715,15 @@ impl EntityInputHandler for InputState {
             return None;
         }
         let range = self.range_from_utf16(&range_utf16);
+        let geometry = Geometry::new(line);
+        let (a, b) = (
+            geometry.x_for_index(range.start),
+            geometry.x_for_index(range.end),
+        );
+        let origin = bounds.left() - self.scroll_x;
         Some(Bounds::from_corners(
-            point(
-                bounds.left() + line.x_for_index(range.start) - self.scroll_x,
-                bounds.top(),
-            ),
-            point(
-                bounds.left() + line.x_for_index(range.end) - self.scroll_x,
-                bounds.bottom(),
-            ),
+            point(origin + px(a.min(b)), bounds.top()),
+            point(origin + px(a.max(b)), bounds.bottom()),
         ))
     }
 
@@ -691,7 +738,195 @@ impl EntityInputHandler for InputState {
         if line.text != self.content {
             return None;
         }
-        Some(self.offset_to_utf16(line.closest_index_for_x(local.x + self.scroll_x)))
+        let x = f32::from(local.x + self.scroll_x);
+        Some(self.offset_to_utf16(Geometry::new(line).closest_index_for_x(x)))
+    }
+}
+
+/// One shaped glyph, as the caret and hit-testing code needs it.
+#[derive(Clone, Copy, Debug)]
+struct Glyph {
+    /// Byte offset of the cluster the glyph belongs to.
+    start: usize,
+    /// Left edge of the glyph box in the line.
+    x: f32,
+    width: f32,
+    /// Whether the glyph belongs to a right-to-left run.
+    rtl: bool,
+}
+
+impl Glyph {
+    /// The edge where the cluster begins in reading order.
+    fn leading(&self) -> f32 {
+        if self.rtl {
+            self.x + self.width
+        } else {
+            self.x
+        }
+    }
+
+    /// The edge where the cluster ends in reading order.
+    fn trailing(&self) -> f32 {
+        if self.rtl {
+            self.x
+        } else {
+            self.x + self.width
+        }
+    }
+}
+
+/// Whether `c` is a letter of a right-to-left script (Hebrew, Arabic, Syriac, Thaana, N'Ko and
+/// their presentation forms).
+fn is_rtl_letter(c: char) -> bool {
+    c.is_alphabetic()
+        && matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+}
+
+/// Maps between byte offsets and x positions in a shaped line of mixed-direction text.
+///
+/// gpui's `ShapedLine::x_for_index` and `closest_index_for_x` assume the byte offsets grow with
+/// x, which is false inside a right-to-left run, where the glyphs are in visual order and their
+/// offsets fall. This works from the glyph boxes instead: a caret at a byte offset sits on the
+/// leading edge of the cluster that starts there, whichever way it runs.
+struct Geometry {
+    /// The glyphs in visual (left to right) order.
+    glyphs: Vec<Glyph>,
+    /// Byte length of the text.
+    len: usize,
+}
+
+impl Geometry {
+    /// The geometry of `line`.
+    fn new(line: &ShapedLine) -> Self {
+        let visual: Vec<(usize, f32)> = line
+            .runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter())
+            .map(|glyph| (glyph.index, f32::from(glyph.position.x)))
+            .collect();
+        Self::from_glyphs(&visual, f32::from(line.width), &line.text)
+    }
+
+    /// The geometry of the visual-order `(byte offset, x)` pairs of a line `width` wide that
+    /// shows `text`. A glyph runs up to the next one; its direction follows its character when
+    /// that is strongly directional, else its neighbours' byte offsets.
+    fn from_glyphs(visual: &[(usize, f32)], width: f32, text: &str) -> Self {
+        let rtl_of = |i: usize| {
+            let start = visual[i].0;
+            match text.get(start..).and_then(|rest| rest.chars().next()) {
+                Some(c) if is_rtl_letter(c) => return true,
+                Some(c) if c.is_alphanumeric() => return false,
+                _ => {}
+            }
+            let next = visual[i + 1..].iter().find(|(s, _)| *s != start);
+            let previous = visual[..i].iter().rev().find(|(s, _)| *s != start);
+            match (next, previous) {
+                (Some((s, _)), _) => *s < start,
+                (None, Some((s, _))) => *s > start,
+                (None, None) => false,
+            }
+        };
+        let glyphs = (0..visual.len())
+            .map(|i| {
+                let (start, x) = visual[i];
+                let end = visual.get(i + 1).map_or(width, |next| next.1);
+                Glyph {
+                    start,
+                    x,
+                    width: (end - x).max(0.0),
+                    rtl: rtl_of(i),
+                }
+            })
+            .collect();
+        Self {
+            glyphs,
+            len: text.len(),
+        }
+    }
+
+    /// The offset where the cluster after the one starting at `start` begins.
+    fn cluster_end(&self, start: usize) -> usize {
+        self.glyphs
+            .iter()
+            .map(|glyph| glyph.start)
+            .filter(|s| *s > start)
+            .min()
+            .unwrap_or(self.len)
+    }
+
+    /// The x of the caret at byte offset `offset`.
+    fn x_for_index(&self, offset: usize) -> f32 {
+        if self.glyphs.is_empty() {
+            return 0.0;
+        }
+        if offset >= self.len {
+            let last = self
+                .glyphs
+                .iter()
+                .map(|glyph| glyph.start)
+                .max()
+                .unwrap_or(0);
+            let ends = self.glyphs.iter().filter(|glyph| glyph.start == last);
+            return if self.glyphs.iter().any(|g| g.start == last && g.rtl) {
+                ends.map(Glyph::trailing).fold(f32::INFINITY, f32::min)
+            } else {
+                ends.map(Glyph::trailing).fold(f32::NEG_INFINITY, f32::max)
+            };
+        }
+        let start = self
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.start)
+            .filter(|s| *s <= offset)
+            .max()
+            .or_else(|| self.glyphs.iter().map(|glyph| glyph.start).min())
+            .unwrap_or(0);
+        let cluster = self.glyphs.iter().filter(|glyph| glyph.start == start);
+        if self.glyphs.iter().any(|g| g.start == start && g.rtl) {
+            cluster
+                .map(Glyph::leading)
+                .fold(f32::NEG_INFINITY, f32::max)
+        } else {
+            cluster.map(Glyph::leading).fold(f32::INFINITY, f32::min)
+        }
+    }
+
+    /// The byte offset of the caret position closest to `x`.
+    fn closest_index_for_x(&self, x: f32) -> usize {
+        let Some(first) = self.glyphs.first() else {
+            return 0;
+        };
+        let glyph = if x < first.x {
+            first
+        } else {
+            self.glyphs
+                .iter()
+                .find(|glyph| x < glyph.x + glyph.width)
+                .or(self.glyphs.last())
+                .unwrap_or(first)
+        };
+        let after_midpoint = x >= glyph.x + glyph.width / 2.0;
+        // The offset at the glyph's left edge, then at its right edge.
+        let (left, right) = if glyph.rtl {
+            (self.cluster_end(glyph.start), glyph.start)
+        } else {
+            (glyph.start, self.cluster_end(glyph.start))
+        };
+        if after_midpoint { right } else { left }
+    }
+
+    /// The x spans covering the text in `range`, left to right: one per visual run, as a
+    /// selection through mixed text is not contiguous on screen.
+    fn spans(&self, range: &Range<usize>) -> Vec<(f32, f32)> {
+        let mut spans: Vec<(f32, f32)> = Vec::new();
+        for glyph in self.glyphs.iter().filter(|g| range.contains(&g.start)) {
+            let (left, right) = (glyph.x, glyph.x + glyph.width);
+            match spans.last_mut() {
+                Some(last) if left <= last.1 + 0.5 => last.1 = last.1.max(right),
+                _ => spans.push((left, right)),
+            }
+        }
+        spans
     }
 }
 
@@ -806,7 +1041,7 @@ struct TextElement {
 
 struct Prepaint {
     line: ShapedLine,
-    selection: Option<PaintQuad>,
+    selection: Vec<PaintQuad>,
     caret: Option<PaintQuad>,
     scroll_x: Pixels,
 }
@@ -890,6 +1125,7 @@ impl Element for TextElement {
         let line = window
             .text_system()
             .shape_line(text, font_size, &runs, None);
+        let geometry = Geometry::new(&line);
 
         // Keep the caret inside the box. A right-to-left language starts at the right edge
         // (the placeholder and a text that fits are flush right, the caret of an empty field
@@ -902,7 +1138,7 @@ impl Element for TextElement {
                 Pixels::ZERO
             }
         } else {
-            line.x_for_index(input.cursor())
+            px(geometry.x_for_index(input.cursor()))
         };
         let mut scroll_x = input.scroll_x.max(Pixels::ZERO);
         if empty || line.width <= bounds.size.width {
@@ -927,16 +1163,22 @@ impl Element for TextElement {
                     self.colors.text,
                 )
             });
-            (None, caret)
+            (Vec::new(), caret)
         } else {
-            let selection = fill(
-                Bounds::from_corners(
-                    point(left + line.x_for_index(input.selected.start), top),
-                    point(left + line.x_for_index(input.selected.end), bottom),
-                ),
-                self.colors.selection,
-            );
-            (Some(selection), None)
+            let selection = geometry
+                .spans(&input.selected)
+                .into_iter()
+                .map(|(from, to)| {
+                    fill(
+                        Bounds::from_corners(
+                            point(left + px(from), top),
+                            point(left + px(to), bottom),
+                        ),
+                        self.colors.selection,
+                    )
+                })
+                .collect();
+            (selection, None)
         };
         Prepaint {
             line,
@@ -966,7 +1208,7 @@ impl Element for TextElement {
         let line_height = window.line_height();
         let origin = point(bounds.left() - prepaint.scroll_x, bounds.top());
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            if let Some(selection) = prepaint.selection.take() {
+            for selection in prepaint.selection.drain(..) {
                 window.paint_quad(selection);
             }
             prepaint
@@ -1001,6 +1243,108 @@ mod tests {
     use crate::dialog::{self, Cancel, Confirm};
     use gpui::{Render, TestAppContext, VisualTestContext};
     use std::{cell::Cell, rc::Rc};
+
+    /// "ab שלום" in a left-to-right paragraph, ten pixels a glyph: the Hebrew run is laid out
+    /// backwards, so its byte offsets fall as x grows.
+    fn mixed() -> Geometry {
+        let text = "ab \u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+        let visual = [
+            (0, 0.0),
+            (1, 10.0),
+            (2, 20.0),
+            (9, 30.0),
+            (7, 40.0),
+            (5, 50.0),
+            (3, 60.0),
+        ];
+        Geometry::from_glyphs(&visual, 70.0, text)
+    }
+
+    #[test]
+    fn carets_follow_the_glyphs_of_a_right_to_left_run() {
+        let g = mixed();
+        assert_eq!(g.x_for_index(1), 10.0);
+        // The first Hebrew letter starts at the right end of its run, the last one ends at
+        // the left end.
+        assert_eq!(g.x_for_index(3), 70.0);
+        assert_eq!(g.x_for_index(5), 60.0);
+        assert_eq!(g.x_for_index(9), 40.0);
+        assert_eq!(g.x_for_index(11), 30.0);
+    }
+
+    #[test]
+    fn clicks_land_on_the_nearest_caret_of_either_run() {
+        let g = mixed();
+        assert_eq!(g.closest_index_for_x(12.0), 1);
+        assert_eq!(g.closest_index_for_x(18.0), 2);
+        // Inside the last Hebrew letter the left half is its end, the right half its start.
+        assert_eq!(g.closest_index_for_x(33.0), 11);
+        assert_eq!(g.closest_index_for_x(38.0), 9);
+        assert_eq!(g.closest_index_for_x(61.0), 5);
+        assert_eq!(g.closest_index_for_x(67.0), 3);
+        assert_eq!(g.closest_index_for_x(500.0), 3);
+        assert_eq!(g.closest_index_for_x(-5.0), 0);
+    }
+
+    #[test]
+    fn selections_split_where_the_runs_do() {
+        let g = mixed();
+        assert_eq!(g.spans(&(3..7)), [(50.0, 70.0)]);
+        assert_eq!(g.spans(&(2..5)), [(20.0, 30.0), (60.0, 70.0)]);
+        assert_eq!(g.spans(&(0..11)), [(0.0, 70.0)]);
+    }
+
+    /// Shapes `text` with gpui's own text system (cosmic-text) and reads its geometry.
+    fn shaped(text: &str) -> Geometry {
+        let system = gpui::WindowTextSystem::new(std::sync::Arc::new(gpui::TextSystem::new(
+            std::sync::Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("IBM Plex Sans")),
+        )));
+        let font = gpui::font("IBM Plex Sans");
+        let run = TextRun {
+            len: text.len(),
+            font,
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line = system.shape_line(text.to_owned().into(), px(16.0), &[run], None);
+        Geometry::new(&line)
+    }
+
+    /// Needs a system font with Hebrew letters, for example Noto Sans Hebrew or DejaVu Sans
+    /// (without one the glyphs are missing and cosmic-text may not reorder the run).
+    #[test]
+    #[ignore = "needs a system font with Hebrew letters"]
+    fn real_shaping_of_hebrew_and_latin_keeps_carets_and_clicks_in_step() {
+        // Bytes: "abc " 0..4, "שלום" 4..12 (two bytes a letter), " xyz" 12..16.
+        let g = shaped("abc \u{5e9}\u{5dc}\u{5d5}\u{5dd} xyz");
+        let x = |offset| g.x_for_index(offset);
+        assert!(x(0) < x(1) && x(1) < x(2) && x(2) < x(3));
+        // Inside the Hebrew run the offsets fall as x grows.
+        assert!(x(4) > x(6) && x(6) > x(8) && x(8) > x(10));
+        // The run sits between the Latin words: its first letter ends where the space after it
+        // starts, and the offset after the last letter is at its left end.
+        assert!(x(3) <= x(10) && x(4) <= x(12) && x(12) < x(13));
+        // A click on a caret inside either run lands on that offset.
+        for offset in [1, 2, 6, 8, 10] {
+            assert_eq!(g.closest_index_for_x(x(offset)), offset, "offset {offset}");
+        }
+    }
+
+    #[test]
+    fn a_right_to_left_line_reads_from_its_right_edge() {
+        // "שלום" alone: byte offsets fall from left to right.
+        let g = Geometry::from_glyphs(
+            &[(6, 0.0), (4, 10.0), (2, 20.0), (0, 30.0)],
+            40.0,
+            "\u{5e9}\u{5dc}\u{5d5}\u{5dd}",
+        );
+        assert_eq!(g.x_for_index(0), 40.0);
+        assert_eq!(g.x_for_index(8), 0.0);
+        assert_eq!(g.closest_index_for_x(39.0), 0);
+        assert_eq!(g.closest_index_for_x(1.0), 8);
+    }
 
     /// A dialog-like root counting the Confirm and Cancel actions that reach it from the field.
     struct Host {

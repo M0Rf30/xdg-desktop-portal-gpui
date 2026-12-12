@@ -420,7 +420,7 @@ impl Render for Chooser {
 
         let search_focused = input::focus_handle(&self.search, cx).is_focused(window);
         let search = widgets::field_frame(search_focused, &t)
-            .child(widgets::icon("search", 14.0, t.muted))
+            .child(widgets::icon_dir("search", 14.0, t.muted))
             .child(input::field(
                 "app-search",
                 &self.search,
