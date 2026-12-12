@@ -16,7 +16,7 @@ use gpui::{
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::{
-    bridge::Ui,
+    bridge::{Ui, unblock},
     desktop,
     dialog::{self, Cancel, Confirm, Reply},
     request::{self, Results},
@@ -185,7 +185,7 @@ impl Portal {
         &self,
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
-        _parent_window: String,
+        parent_window: String,
         app_id: String,
         devices: Vec<RequestedDevice>,
         _options: Dict,
@@ -196,7 +196,11 @@ impl Portal {
             if devices.is_empty() {
                 return request::failed();
             }
-            let requester = (!app_id.is_empty()).then(|| desktop::app_info(&app_id).name);
+            let requester = if app_id.is_empty() {
+                None
+            } else {
+                Some(unblock(move || desktop::app_info(&app_id).name).await)
+            };
             // Room for the header, the footer and each device's row, up to a limit.
             let height = (190.0 + 92.0 * devices.len() as f32).min(560.0);
             let grants = dialog::show(
@@ -206,13 +210,18 @@ impl Portal {
                     540.0,
                     height,
                 )
-                .resizable(),
+                .resizable()
+                .parent(&parent_window),
                 move |reply, window, cx| Chooser::new(devices, requester, reply, window, cx),
             )
             .await;
             match grants {
-                Some(grants) if !grants.is_empty() => (request::SUCCESS, results(grants)),
-                _ => (request::CANCELLED, results(Vec::new())),
+                Ok(Some(grants)) if !grants.is_empty() => (request::SUCCESS, results(grants)),
+                Ok(_) => (request::CANCELLED, results(Vec::new())),
+                Err(e) => {
+                    log::warn!("{e}");
+                    request::failed()
+                }
             }
         };
         request::run(connection, handle, work).await

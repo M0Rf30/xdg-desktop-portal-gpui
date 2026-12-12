@@ -199,18 +199,20 @@ fn page_setup_dict(setup: job::PageSetup) -> OwnedVariant {
     variant(dict)
 }
 
-/// Opens the dialog and waits for the user's choices; `None` when it was cancelled.
+/// Opens the dialog, a child of `parent_window`, and waits for the user's choices; `None` when
+/// it was cancelled.
 #[allow(clippy::too_many_arguments)]
 async fn ask(
     ui: &Ui,
     app_id: &str,
+    parent_window: &str,
     title: String,
     accept_label: String,
     initial: Initial,
     file_formats: Vec<FileFormat>,
     has_current_page: bool,
     has_selected_pages: bool,
-) -> Option<Job> {
+) -> Result<Option<Job>, crate::dialog::Unavailable> {
     let listing = unblock(cups::list).await;
     let requester = if app_id.is_empty() {
         None
@@ -231,7 +233,8 @@ async fn ask(
     crate::dialog::show(
         ui,
         crate::dialog::Options::new(rust_i18n::t!("print.print").into_owned(), 520.0, 660.0)
-            .resizable(),
+            .resizable()
+            .parent(parent_window),
         move |reply, window, cx| PrintDialog::new(spec, reply, window, cx),
     )
     .await
@@ -287,7 +290,7 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         title: String,
         settings: Dict,
         page_setup: Dict,
@@ -304,12 +307,21 @@ impl Portal {
         );
         let ui = self.ui.clone();
         let work = async {
-            let Some(job) = ask(
-                &ui, &app_id, title, label, initial, formats, current, selected,
+            let asked = ask(
+                &ui,
+                &app_id,
+                &parent_window,
+                title,
+                label,
+                initial,
+                formats,
+                current,
+                selected,
             )
-            .await
-            else {
-                return request::cancelled();
+            .await;
+            let job = match crate::dialog::answered(asked) {
+                Ok(job) => job,
+                Err(response) => return response,
             };
             let token = self.remember(&app_id, &job);
             let mut results = Results::new();
@@ -328,7 +340,7 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         title: String,
         fd: zbus::OwnedFd,
         options: Dict,
@@ -346,6 +358,7 @@ impl Portal {
                     let asked = ask(
                         &ui,
                         &app_id,
+                        &parent_window,
                         title.clone(),
                         rust_i18n::t!("print.print").into_owned(),
                         Initial::default(),
@@ -354,9 +367,9 @@ impl Portal {
                         false,
                     )
                     .await;
-                    match asked {
-                        Some(job) => job,
-                        None => return request::cancelled(),
+                    match crate::dialog::answered(asked) {
+                        Ok(job) => job,
+                        Err(response) => return response,
                     }
                 }
             };

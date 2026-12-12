@@ -79,7 +79,7 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         title: String,
         subtitle: String,
         body: String,
@@ -113,12 +113,14 @@ impl Portal {
             let answer = dialog::show(
                 &ui,
                 dialog::Options::new(t!("access.window_title").into_owned(), 460.0, height)
-                    .resizable(),
+                    .resizable()
+                    .parent(&parent_window),
                 move |reply, window, cx| AccessDialog::new(spec, reply, window, cx),
             )
             .await;
-            let Some(Answer(choices)) = answer else {
-                return request::cancelled();
+            let Answer(choices) = match dialog::answered(answer) {
+                Ok(answer) => answer,
+                Err(response) => return response,
             };
             let mut results = Results::new();
             results.insert(

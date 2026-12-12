@@ -112,7 +112,7 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         name: String,
         icon_v: OwnedVariant,
         options: HashMap<String, OwnedVariant>,
@@ -147,12 +147,14 @@ impl Portal {
                     t!("dynamic_launcher.window_title").into_owned(),
                     440.0,
                     360.0,
-                ),
+                )
+                .parent(&parent_window),
                 move |reply, window, cx| Install::new(spec, reply, window, cx),
             )
             .await;
-            let Some(chosen) = answer else {
-                return request::cancelled();
+            let chosen = match dialog::answered(answer) {
+                Ok(chosen) => chosen,
+                Err(response) => return response,
             };
             let mut results = Results::new();
             results.insert(

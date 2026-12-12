@@ -75,7 +75,7 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         choices: Vec<String>,
         options: HashMap<String, OwnedVariant>,
     ) -> (u32, Results) {
@@ -93,10 +93,14 @@ impl Portal {
         let ui = self.ui.clone();
         let work = async move {
             let apps = infos(choices).await;
-            let requester = (!app_id.is_empty()).then(|| desktop::app_info(&app_id).name);
-            let description = content_type
-                .clone()
-                .and_then(|ct| desktop::mime_description(&ct).or(Some(ct)));
+            // Desktop files and shared-mime-info are read from disk: not on the bus thread.
+            let shown_type = content_type.clone();
+            let (requester, description) = unblock(move || {
+                let requester = (!app_id.is_empty()).then(|| desktop::app_info(&app_id).name);
+                let description = shown_type.map(|ct| desktop::mime_description(&ct).unwrap_or(ct));
+                (requester, description)
+            })
+            .await;
             let spec = Spec {
                 apps,
                 last_choice,
@@ -108,12 +112,19 @@ impl Portal {
             let picked = dialog::show(
                 &ui,
                 dialog::Options::new(t!("app_chooser.window_title").into_owned(), 480.0, 560.0)
-                    .resizable(),
+                    .resizable()
+                    .activation()
+                    .parent(&parent_window),
                 move |reply, window, cx| Chooser::new(spec, rx, reply, window, cx),
             )
             .await;
-            let Some(Pick { id, remember }) = picked else {
-                return request::cancelled();
+            let Pick {
+                id,
+                remember,
+                activation_token: issued,
+            } = match dialog::answered(picked) {
+                Ok(pick) => pick,
+                Err(response) => return response,
             };
             if remember && let Some(ct) = content_type {
                 let (mime, app) = (ct.clone(), id.clone());
@@ -126,7 +137,10 @@ impl Portal {
                 "choice".into(),
                 Variant::from(id).try_into().expect("a string"),
             );
-            if let Some(token) = activation_token {
+            // The spec asks for a new token after the user's interaction. One issued for the
+            // dialog's surface and the user's key press is that; where the compositor cannot
+            // issue one, the incoming token is returned, which the spec also allows.
+            if let Some(token) = issued.or(activation_token) {
                 results.insert(
                     "activation_token".into(),
                     Variant::from(token).try_into().expect("a string"),
@@ -172,6 +186,8 @@ struct Spec {
 struct Pick {
     id: String,
     remember: bool,
+    /// A token issued when the user chose, for the app to activate its window with.
+    activation_token: Option<String>,
 }
 
 struct Chooser {
@@ -287,7 +303,16 @@ impl Chooser {
             return;
         }
         let remember = self.remember;
-        self.reply.send(Pick { id, remember }, window);
+        // Before the window goes: the token is issued for its surface.
+        let activation_token = dialog::activation_token(window);
+        self.reply.send(
+            Pick {
+                id,
+                remember,
+                activation_token,
+            },
+            window,
+        );
     }
 
     fn title(&self) -> SharedString {
