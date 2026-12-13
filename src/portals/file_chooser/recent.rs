@@ -105,68 +105,72 @@ fn try_parse(text: &str) -> Option<Vec<Bookmark>> {
         return None;
     }
     let text_of = |node: roxmltree::Node| node.text().unwrap_or_default().trim().to_owned();
-    Some(named(root, "bookmark")
-        .into_iter()
-        .filter_map(|node| {
-            let href = node.attribute("href")?.to_owned();
-            let time = |name| node.attribute(name).and_then(parse_time).unwrap_or(0);
-            let mut bookmark = Bookmark {
-                added: time("added"),
-                modified: time("modified"),
-                visited: time("visited"),
-                title: named(node, "title").first().map(|t| text_of(*t)),
-                description: named(node, "desc").first().map(|t| text_of(*t)),
-                href,
-                ..Bookmark::default()
-            };
-            let metadata = named(node, "info")
-                .into_iter()
-                .flat_map(|info| named(info, "metadata"))
-                .filter(|m| m.attribute("owner") == Some(OWNER));
-            for metadata in metadata {
-                for item in metadata.children().filter(|c| c.is_element()) {
-                    match item.tag_name().name() {
-                        "mime-type" => bookmark.mime = item.attribute("type").map(str::to_owned),
-                        "private" => bookmark.private = true,
-                        "icon" => {
-                            bookmark.icon = Some((
-                                item.attribute("href").unwrap_or_default().to_owned(),
-                                item.attribute("type").unwrap_or_default().to_owned(),
-                            ));
+    Some(
+        named(root, "bookmark")
+            .into_iter()
+            .filter_map(|node| {
+                let href = node.attribute("href")?.to_owned();
+                let time = |name| node.attribute(name).and_then(parse_time).unwrap_or(0);
+                let mut bookmark = Bookmark {
+                    added: time("added"),
+                    modified: time("modified"),
+                    visited: time("visited"),
+                    title: named(node, "title").first().map(|t| text_of(*t)),
+                    description: named(node, "desc").first().map(|t| text_of(*t)),
+                    href,
+                    ..Bookmark::default()
+                };
+                let metadata = named(node, "info")
+                    .into_iter()
+                    .flat_map(|info| named(info, "metadata"))
+                    .filter(|m| m.attribute("owner") == Some(OWNER));
+                for metadata in metadata {
+                    for item in metadata.children().filter(|c| c.is_element()) {
+                        match item.tag_name().name() {
+                            "mime-type" => {
+                                bookmark.mime = item.attribute("type").map(str::to_owned)
+                            }
+                            "private" => bookmark.private = true,
+                            "icon" => {
+                                bookmark.icon = Some((
+                                    item.attribute("href").unwrap_or_default().to_owned(),
+                                    item.attribute("type").unwrap_or_default().to_owned(),
+                                ));
+                            }
+                            "groups" => {
+                                bookmark.groups.extend(
+                                    named(item, "group")
+                                        .into_iter()
+                                        .map(text_of)
+                                        .filter(|g| !g.is_empty()),
+                                );
+                            }
+                            "applications" => {
+                                bookmark.applications.extend(
+                                    named(item, "application").into_iter().filter_map(|a| {
+                                        Some(Application {
+                                            name: a.attribute("name")?.to_owned(),
+                                            exec: a.attribute("exec")?.to_owned(),
+                                            modified: a
+                                                .attribute("modified")
+                                                .and_then(parse_time)
+                                                .unwrap_or(0),
+                                            count: a
+                                                .attribute("count")
+                                                .and_then(|c| c.parse().ok())
+                                                .unwrap_or(1),
+                                        })
+                                    }),
+                                );
+                            }
+                            _ => {}
                         }
-                        "groups" => {
-                            bookmark.groups.extend(
-                                named(item, "group")
-                                    .into_iter()
-                                    .map(text_of)
-                                    .filter(|g| !g.is_empty()),
-                            );
-                        }
-                        "applications" => {
-                            bookmark.applications.extend(
-                                named(item, "application").into_iter().filter_map(|a| {
-                                    Some(Application {
-                                        name: a.attribute("name")?.to_owned(),
-                                        exec: a.attribute("exec")?.to_owned(),
-                                        modified: a
-                                            .attribute("modified")
-                                            .and_then(parse_time)
-                                            .unwrap_or(0),
-                                        count: a
-                                            .attribute("count")
-                                            .and_then(|c| c.parse().ok())
-                                            .unwrap_or(1),
-                                    })
-                                }),
-                            );
-                        }
-                        _ => {}
                     }
                 }
-            }
-            Some(bookmark)
-        })
-        .collect())
+                Some(bookmark)
+            })
+            .collect(),
+    )
 }
 
 /// The child elements of `node` called `name`, whatever their namespace.

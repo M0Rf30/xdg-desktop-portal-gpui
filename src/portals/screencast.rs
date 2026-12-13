@@ -37,8 +37,8 @@ use std::{collections::HashMap, sync::OnceLock};
 use zbus::{Array, Connection, OwnedObjectPath, OwnedVariant, Structure, Variant, zvariant::Type};
 
 pub(super) use self::restore::{decode_restore, encode_restore};
-pub(super) use self::session::{Sessions, State, lock, open_session};
 pub(in crate::portals) use self::session::closed_by_compositor;
+pub(super) use self::session::{Sessions, State, lock, open_session};
 use self::{
     picker::{Pick, Picker, Spec, items},
     restore::{Restored, restore},

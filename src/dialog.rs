@@ -30,8 +30,8 @@ use futures::channel::oneshot;
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext, Bounds, Context, DisplayId, Div, FocusHandle,
     InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString, Stateful,
-    StatefulInteractiveElement, Styled,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, div,
+    StatefulInteractiveElement, Styled, TitlebarOptions, Window, WindowBounds, WindowHandle,
+    WindowKind, WindowOptions, actions, div,
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
     prelude::FluentBuilder,
     px, rems, size,

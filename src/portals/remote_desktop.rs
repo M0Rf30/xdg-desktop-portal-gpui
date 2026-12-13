@@ -50,8 +50,8 @@ use zbus::{Connection, OwnedObjectPath, OwnedVariant, fdo};
 
 use super::clipboard;
 use super::screencast::{
-    Answer, Ask, Sessions, Source, State, Stream, WindowId, decide, decode_restore, encode_restore,
-    closed_by_compositor, lock, open_session, start_sources, streams_value, variant,
+    Answer, Ask, Sessions, Source, State, Stream, WindowId, closed_by_compositor, decide,
+    decode_restore, encode_restore, lock, open_session, start_sources, streams_value, variant,
 };
 use crate::{
     bridge::{Ui, unblock},

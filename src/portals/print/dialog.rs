@@ -19,8 +19,8 @@ use gpui::{
 use super::{
     cups::{self, Caps, Choice, Duplex, Listing, Media, Printer, Problem, State},
     job::{
-        Destination, FileFormat, Initial, Job, Margins, Orientation, PagesMode,
-        PaperHint, Selected, format_ranges, format_scale, parse_ranges, parse_scale,
+        Destination, FileFormat, Initial, Job, Margins, Orientation, PagesMode, PaperHint,
+        Selected, format_ranges, format_scale, parse_ranges, parse_scale,
     },
 };
 use crate::{
@@ -1189,7 +1189,10 @@ mod tests {
         let no_default = [printer("A", false), printer("B", false)];
         assert_eq!(initial_selection(&no_default, None), Some(0));
         assert_eq!(initial_selection(&[Entry::File], None), Some(0));
-        assert_eq!(initial_selection(&[Entry::File], Some(FILE_PRINTER)), Some(0));
+        assert_eq!(
+            initial_selection(&[Entry::File], Some(FILE_PRINTER)),
+            Some(0)
+        );
         assert_eq!(initial_selection(&[], None), None);
     }
 

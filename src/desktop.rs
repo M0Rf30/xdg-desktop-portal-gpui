@@ -453,9 +453,7 @@ fn set_default_in(config_home: &Path, mime: &str, id: &str) -> std::io::Result<(
         .split(':')
         .filter(|d| !d.is_empty() && !d.contains('/'))
         .map(|d| config_home.join(format!("{}-mimeapps.list", d.to_lowercase())))
-        .find(|path| {
-            std::fs::read_to_string(path).is_ok_and(|text| defines_default(&text, mime))
-        })
+        .find(|path| std::fs::read_to_string(path).is_ok_and(|text| defines_default(&text, mime)))
         .unwrap_or_else(|| config_home.join("mimeapps.list"));
     let text = match std::fs::read_to_string(&link) {
         Ok(text) => text,
@@ -499,7 +497,10 @@ fn defines_default(text: &str, mime: &str) -> bool {
             in_defaults = line == "[Default Applications]";
             return false;
         }
-        in_defaults && line.split_once('=').is_some_and(|(key, _)| key.trim() == mime)
+        in_defaults
+            && line
+                .split_once('=')
+                .is_some_and(|(key, _)| key.trim() == mime)
     })
 }
 

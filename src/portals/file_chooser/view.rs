@@ -778,7 +778,8 @@ impl Chooser {
                 if self.editing_location && !input::text(&self.location, cx).trim().is_empty() {
                     return true;
                 }
-                self.selected_entries().next().is_some() && self.selected_entries().all(|e| !e.is_dir)
+                self.selected_entries().next().is_some()
+                    && self.selected_entries().all(|e| !e.is_dir)
             }
             Mode::Open {
                 directory: true, ..

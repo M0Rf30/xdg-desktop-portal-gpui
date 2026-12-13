@@ -6,12 +6,7 @@
 //! `-compose` command line, so it is started that way. With no mail client the request
 //! fails (response 2), which tells the app to fall back to something of its own.
 
-use std::{
-    collections::HashMap,
-    io,
-    path::Path,
-    process::Command,
-};
+use std::{collections::HashMap, io, path::Path, process::Command};
 
 use freedesktop_desktop_entry::get_languages_from_env;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};

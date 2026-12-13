@@ -905,8 +905,8 @@ pub fn print(args: &[String], input: OwnedFd) -> Result<(), String> {
     let _ = nix::unistd::lseek(&input, 0, nix::unistd::Whence::SeekSet);
     let mut lp = Command::new("lp");
     lp.args(args).env("LC_ALL", "C").stdin(Stdio::from(input));
-    let output = output_within(lp, Duration::from_secs(120))
-        .map_err(|e| format!("cannot run lp: {e}"))?;
+    let output =
+        output_within(lp, Duration::from_secs(120)).map_err(|e| format!("cannot run lp: {e}"))?;
     if output.status.success() {
         log::info!("{}", String::from_utf8_lossy(&output.stdout).trim());
         Ok(())
