@@ -34,16 +34,12 @@ Building needs the libraries GPUI links (wayland, libxkbcommon with its X11 part
 
 `cargo test i18n` checks the translations ([languages](../usage/languages.md#translating)).
 
-## Vendored gpui crates
+## gpui and the vendored crate
 
-`vendor/` has local copies of two gpui 0.3.0 crates, changed for memory and size (the diffs are small and commented where they are), wired in through `[patch.crates-io]` in `Cargo.toml`, together with two zed-industries git patches for `calloop` (limits idle callbacks to about 10 ms per event-loop dispatch so a flood of them cannot starve input and display events; not in any calloop release) and `khronos-egl` (returns an error instead of panicking when an EGL call fails but `eglGetError` reports `EGL_SUCCESS`, which some drivers do; not upstream). Drop a patch when gpui has an equivalent.
-
-- `vendor/gpui_platform_linux`: at most four background worker threads instead of one per core; no Secret Service (oo7) and no notification (notify-rust) clients, which this portal never calls.
-- `vendor/gpui_renderer_wgpu`: tries a Vulkan-only instance first, so a machine with a hardware Vulkan GPU does not load Mesa's EGL and software (LLVM) stack just to list GL adapters.
+gpui comes from its `main` branch at a pinned `rev` in `Cargo.toml`, since the fixes the portal relies on (such as the Vulkan-only instance first, <https://github.com/zed-industries/gpui/pull/452>) are in no release yet. `vendor/gpui_platform_linux` is a local copy of that crate from the same commit, wired in through `[patch."https://github.com/zed-industries/gpui"]`; bump `rev` in `Cargo.toml` and in `vendor/gpui_platform_linux/Cargo.toml` together, and refresh the copy from the new commit. It is changed for memory and size: at most four background worker threads instead of one per core, and the Secret Service (oo7) and notification (notify-rust) clients, which this portal never calls, left out through the `credentials` and `system-notifications` features. `Cargo.toml` also carries two zed-industries git patches, for `calloop` (limits idle callbacks to about 10 ms per event-loop dispatch so a flood of them cannot starve input and display events; not in any calloop release) and `khronos-egl` (returns an error instead of panicking when an EGL call fails but `eglGetError` reports `EGL_SUCCESS`, which some drivers do; not upstream). Drop a patch when gpui has an equivalent.
 
 Upstreaming status:
 
-- Vulkan-only instance first: <https://github.com/zed-industries/gpui/pull/452> (draft; the author still has to sign the CLA).
 - Worker thread count (`GPUI_BACKGROUND_THREADS`) and optional oo7/notify-rust (features `credentials` and `system-notifications`) in `gpui_platform_linux`: branches `background-thread-count` and `optional-keyring-notifications` on <https://github.com/M0Rf30/gpui>, to be proposed in a GitHub Discussion first, as gpui's `CONTRIBUTING.md` asks for features.
 - Releasing the GPU context with no window (<https://github.com/zed-industries/gpui/issues/375>) needs no patch: `src/memory.rs` puts gpui in headless mode with the public `App::request_windowing`, which drops the display connection and the context once the last dialog is gone, and trims the heap.
 

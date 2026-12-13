@@ -30,7 +30,7 @@ const MIN_THREADS: usize = 2;
 const MAX_THREADS: usize = 4;
 
 impl LinuxDispatcher {
-    pub fn new(main_sender: PriorityQueueCalloopSender<RunnableVariant>) -> Self {
+    pub(crate) fn new(main_sender: PriorityQueueCalloopSender<RunnableVariant>) -> Self {
         let (background_sender, background_receiver) = PriorityQueueReceiver::new();
         let thread_count =
             std::thread::available_parallelism().map_or(MIN_THREADS, |i| i.get().clamp(MIN_THREADS, MAX_THREADS));
@@ -166,7 +166,7 @@ impl PlatformDispatcher for LinuxDispatcher {
     }
 }
 
-pub struct PriorityQueueCalloopSender<T> {
+pub(crate) struct PriorityQueueCalloopSender<T> {
     sender: PriorityQueueSender<T>,
     ping: calloop::ping::Ping,
 }
@@ -191,14 +191,14 @@ impl<T> Drop for PriorityQueueCalloopSender<T> {
     }
 }
 
-pub struct PriorityQueueCalloopReceiver<T> {
+pub(crate) struct PriorityQueueCalloopReceiver<T> {
     receiver: PriorityQueueReceiver<T>,
     source: calloop::ping::PingSource,
     ping: calloop::ping::Ping,
 }
 
 impl<T> PriorityQueueCalloopReceiver<T> {
-    pub fn new() -> (PriorityQueueCalloopSender<T>, Self) {
+    pub(crate) fn new() -> (PriorityQueueCalloopSender<T>, Self) {
         let (ping, source) = calloop::ping::make_ping().expect("Failed to create a Ping.");
 
         let (tx, rx) = PriorityQueueReceiver::new();
@@ -217,7 +217,7 @@ impl<T> PriorityQueueCalloopReceiver<T> {
 use calloop::channel::Event;
 
 #[derive(Debug)]
-pub struct ChannelError(calloop::ping::PingError);
+pub(crate) struct ChannelError(calloop::ping::PingError);
 
 impl std::fmt::Display for ChannelError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -63,7 +63,7 @@ Index of all pages: [`docs/README.md`](docs/README.md).
 | [Getting started](docs/getting-started/install.md) | Install, routing the portals to the backend |
 | [Usage](docs/usage/compositors.md) | [Compositors](docs/usage/compositors.md) (per-compositor matrix, setup, window rules), [interfaces](docs/usage/interfaces.md), [languages](docs/usage/languages.md) |
 | [Configuration](docs/configuration/overview.md) | Config file, appearance sources, Mandara palette, icon theme, [wallpaper](docs/configuration/wallpaper.md) |
-| [Development](docs/development/contributing.md) | Build, `just` recipes, tests, vendored gpui crates, [releases](docs/development/releases.md) |
+| [Development](docs/development/contributing.md) | Build, `just` recipes, tests, gpui pin and vendored crate, [releases](docs/development/releases.md) |
 
 ## Contributing, security, license
 

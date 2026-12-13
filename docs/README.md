@@ -19,5 +19,5 @@ Back to the [project README](../README.md).
 
 ## Development
 
-- [Contributing](development/contributing.md): build dependencies, `just` recipes, tests including the live ones, the vendored gpui crates and their upstream PRs.
+- [Contributing](development/contributing.md): build dependencies, `just` recipes, tests including the live ones, the gpui pin, the vendored gpui crate and its upstream status.
 - [Releases](development/releases.md): the tag-triggered release workflow.
