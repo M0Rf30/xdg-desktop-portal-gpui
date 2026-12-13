@@ -578,7 +578,9 @@ impl InputState {
     }
 
     fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
-        self.offset_from_utf16(range.start)..self.offset_from_utf16(range.end)
+        // An inverted range from the platform would panic when slicing.
+        let (start, end) = (range.start.min(range.end), range.start.max(range.end));
+        self.offset_from_utf16(start)..self.offset_from_utf16(end)
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {

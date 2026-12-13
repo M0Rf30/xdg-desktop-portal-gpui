@@ -222,6 +222,8 @@ pub struct Chooser {
     prompt: Option<Prompt>,
     error: Option<SharedString>,
     icons: HashMap<String, Option<PathBuf>>,
+    /// Types whose icon is being looked up on a background thread.
+    icons_pending: HashSet<String>,
 
     reply: Reply<Answer>,
     _subscriptions: Vec<Subscription>,
@@ -313,6 +315,7 @@ impl Chooser {
             prompt: None,
             error: None,
             icons: HashMap::new(),
+            icons_pending: HashSet::new(),
             reply,
             _subscriptions: subscriptions,
         };
@@ -325,6 +328,8 @@ impl Chooser {
     /// Opens `dir`: clears the list and reads the folder on a thread of its own.
     fn navigate(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.dir = dir.clone();
+        // Meant for the folder being left.
+        self.select_after_load = None;
         if self.recent {
             self.recent = false;
             if let Some((sort, ascending)) = self.sort_before_recent.take() {
@@ -415,6 +420,7 @@ impl Chooser {
             }
             Chunk::Failed(reason) => {
                 self.loading = false;
+                self.select_after_load = None;
                 self.read_error = Some(reason);
             }
         }
@@ -772,7 +778,7 @@ impl Chooser {
                 if self.editing_location && !input::text(&self.location, cx).trim().is_empty() {
                     return true;
                 }
-                !self.selected.is_empty() && self.selected_entries().all(|e| !e.is_dir)
+                self.selected_entries().next().is_some() && self.selected_entries().all(|e| !e.is_dir)
             }
             Mode::Open {
                 directory: true, ..
@@ -1175,27 +1181,49 @@ impl Chooser {
 
     // Icons
 
-    /// The theme's icon for a type of file, looked up once.
-    fn icon_for(&mut self, mime: &str) -> Option<PathBuf> {
+    /// The theme's icon for a type of file. Reading the theme takes many syscalls, so a type
+    /// not seen yet is looked up on a thread of its own and the list is drawn again when found.
+    fn icon_for(
+        &mut self,
+        mime: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<PathBuf> {
         if let Some(found) = self.icons.get(mime) {
             return found.clone();
         }
-        let dashed = mime.replace('/', "-");
-        let group = mime.split('/').next().unwrap_or_default();
-        let candidates = if mime == super::mime::DIRECTORY {
-            vec!["inode-directory".to_owned(), "folder".to_owned()]
-        } else {
-            vec![
-                dashed,
-                format!("{group}-x-generic"),
-                "text-x-generic".to_owned(),
-            ]
-        };
-        let found = candidates
-            .iter()
-            .find_map(|name| crate::desktop::icon_path(name, 24));
-        self.icons.insert(mime.to_owned(), found.clone());
-        found
+        if self.icons_pending.insert(mime.to_owned()) {
+            let mime = mime.to_owned();
+            cx.spawn_in(window, async move |this, cx| {
+                let key = mime.clone();
+                let found = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let dashed = mime.replace('/', "-");
+                        let group = mime.split('/').next().unwrap_or_default();
+                        let candidates = if mime == super::mime::DIRECTORY {
+                            vec!["inode-directory".to_owned(), "folder".to_owned()]
+                        } else {
+                            vec![
+                                dashed,
+                                format!("{group}-x-generic"),
+                                "text-x-generic".to_owned(),
+                            ]
+                        };
+                        candidates
+                            .iter()
+                            .find_map(|name| crate::desktop::icon_path(name, 24))
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    this.icons_pending.remove(&key);
+                    this.icons.insert(key, found);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        None
     }
 }
 

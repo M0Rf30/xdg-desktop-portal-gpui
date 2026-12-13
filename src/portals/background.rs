@@ -39,7 +39,7 @@ use std::{
 
 use gpui::{
     Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div,
+    StatefulInteractiveElement, Window,
 };
 use rust_i18n::t;
 use serde_json::Value;
@@ -951,13 +951,18 @@ impl Render for Prompt {
             .on_action(
                 cx.listener(|this, _: &Confirm, window, _| this.reply.send(ALLOW_ONCE, window)),
             )
-            .child(dialog::header(
-                Some(icon),
-                title,
-                Some(t!("background.subtitle").into_owned().into()),
-                &t,
-            ))
-            .child(div().flex_1())
+            .child(
+                // A clamped window must still show the buttons: the text scrolls instead.
+                dialog::body()
+                    .id("background-body")
+                    .overflow_y_scroll()
+                    .child(dialog::header(
+                        Some(icon),
+                        title,
+                        Some(t!("background.subtitle").into_owned().into()),
+                        &t,
+                    )),
+            )
             .child(
                 dialog::footer(&t)
                     .child(

@@ -144,7 +144,7 @@ impl Session {
 
 /// The compositor ended the session by itself (a window closed, an output went away, niri
 /// quit its cast): tell the frontend and forget it.
-pub(super) async fn closed_by_compositor(
+pub(in crate::portals) async fn closed_by_compositor(
     connection: &Connection,
     sessions: &Sessions,
     handle: &OwnedObjectPath,

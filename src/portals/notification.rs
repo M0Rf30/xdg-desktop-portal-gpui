@@ -164,8 +164,18 @@ fn prune_expired(
     }
 }
 
+/// Bytes of icon and sound files currently kept for notifications.
+static STORED: AtomicU64 = AtomicU64::new(0);
+
+/// Most bytes of such files kept at once, so one app cannot fill the runtime directory
+/// (tmpfs, so memory) by adding notifications that never expire.
+const MAX_STORED: u64 = 128 * 1024 * 1024;
+
 fn remove_files(files: &[PathBuf]) {
     for file in files {
+        if let Ok(meta) = std::fs::metadata(file) {
+            STORED.fetch_sub(meta.len(), Ordering::Relaxed);
+        }
         if let Err(e) = std::fs::remove_file(file) {
             log::debug!("cannot remove {}: {e}", file.display());
         }
@@ -418,10 +428,22 @@ fn entity(rest: &str) -> Option<(char, usize)> {
 fn attribute(attributes: &str, name: &str) -> Option<String> {
     let mut rest = attributes.trim_start();
     while !rest.is_empty() {
-        let key_end = rest.find(|c: char| c == '=' || c.is_whitespace())?;
+        let key_end = rest
+            .find(|c: char| c == '=' || c.is_whitespace())
+            .unwrap_or(rest.len());
         let key = &rest[..key_end];
-        rest = rest[key_end..].trim_start().strip_prefix('=')?.trim_start();
-        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        rest = rest[key_end..].trim_start();
+        // A valueless attribute (`<a download href=…>`) is skipped, not the end of the list.
+        let Some(after) = rest.strip_prefix('=') else {
+            continue;
+        };
+        rest = after.trim_start();
+        let Some(quote) = rest.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+            // An unquoted value: skip it.
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            rest = rest[end..].trim_start();
+            continue;
+        };
         let close = rest[1..].find(quote)?;
         let value = &rest[1..1 + close];
         if key.eq_ignore_ascii_case(name) {
@@ -637,6 +659,12 @@ struct Files<'a> {
 impl Files<'_> {
     fn write(&mut self, data: &[u8], name: &str, extension: &str) -> Option<PathBuf> {
         let dir = self.dir?;
+        let len = data.len() as u64;
+        if STORED.fetch_add(len, Ordering::Relaxed) + len > MAX_STORED {
+            STORED.fetch_sub(len, Ordering::Relaxed);
+            log::warn!("too many notification files kept: dropping {name}");
+            return None;
+        }
         let n = self.counter.fetch_add(1, Ordering::Relaxed);
         let path = dir.join(format!("{n}-{name}.{extension}"));
         let result = OpenOptions::new()
@@ -652,6 +680,7 @@ impl Files<'_> {
             }
             Err(e) => {
                 log::warn!("cannot write {}: {e}", path.display());
+                STORED.fetch_sub(len, Ordering::Relaxed);
                 let _ = std::fs::remove_file(&path);
                 None
             }

@@ -39,7 +39,10 @@
 
 use std::collections::HashMap;
 
-use futures::StreamExt;
+use futures::{
+    StreamExt,
+    future::{Either, select},
+};
 use gpui::{App, Global, Rgba, SharedString, WindowAppearance, rgb};
 use zbus::{Connection, OwnedVariant, Proxy};
 
@@ -742,7 +745,11 @@ fn apply(update: impl FnOnce(&mut Appearance) + Send + 'static, ui: &Ui) {
         let dark = match appearance.scheme {
             1 => true,
             2 => false,
-            _ => cx.global::<Theme>().dark,
+            // No preference: the platform's own appearance, not whatever was set before.
+            _ => matches!(
+                cx.window_appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
         };
         choose_font(cx, appearance.font.as_ref().map(|(f, _)| f.as_str()));
         cx.set_global(Theme::with(dark, &appearance));
@@ -750,6 +757,9 @@ fn apply(update: impl FnOnce(&mut Appearance) + Send + 'static, ui: &Ui) {
         cx.refresh_windows();
     });
 }
+
+/// How long the palette signals must stay quiet before the palette is read again.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(75);
 
 const APPEARANCE: &str = "org.freedesktop.appearance";
 const INTERFACE: &str = "org.gnome.desktop.interface";
@@ -889,7 +899,23 @@ async fn follow(connection: &Connection, ui: &Ui) -> zbus::Result<()> {
         },
         ui,
     );
-    while let Some(message) = changes.next().await {
+    // Whether the palette has to be read again once the signals settle.
+    let mut reread = false;
+    loop {
+        let message = if reread {
+            match select(changes.next(), async_io::Timer::after(SETTLE)).await {
+                Either::Left((message, _)) => message,
+                Either::Right(_) => {
+                    reread = false;
+                    let palette = read_palette(&settings).await;
+                    apply(move |a| a.palette = palette, ui);
+                    continue;
+                }
+            }
+        } else {
+            changes.next().await
+        };
+        let Some(message) = message else { break };
         let Ok((namespace, key, value)) = message
             .body()
             .deserialize::<(String, String, OwnedVariant)>()
@@ -920,11 +946,10 @@ async fn follow(connection: &Connection, ui: &Ui) -> zbus::Result<()> {
             _ => {}
         }
         // Mandara's palette comes and goes with its colour scheme; a palette that went away
-        // is announced by no signal, so the namespace is read again with every change that
-        // can go with it.
+        // is announced by no signal, so the namespace is read again after the changes that
+        // can go with it; a palette switch changes about fifteen keys at once, read once.
         if matches!(namespace.as_str(), PALETTE | APPEARANCE) {
-            let palette = read_palette(&settings).await;
-            apply(move |a| a.palette = palette, ui);
+            reread = true;
         }
     }
     Ok(())

@@ -190,21 +190,25 @@ impl Producer {
             .spawn(move || capture_loop(source, shared, to_loop, ender))?;
         producer.threads.push(capture_thread);
 
-        match ready_rx.recv_timeout(START_TIMEOUT) {
+        let failure = match ready_rx.recv_timeout(START_TIMEOUT) {
             Ok(Ok(started)) => {
                 producer.node_id = started.node_id;
                 producer.serial = started.serial;
-                Ok(producer)
+                return Ok(producer);
             }
-            Ok(Err(e)) => Err(e),
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(io::Error::new(
+            Ok(Err(e)) => e,
+            Err(mpsc::RecvTimeoutError::Timeout) => io::Error::new(
                 io::ErrorKind::TimedOut,
                 "PipeWire did not create the stream node in time",
-            )),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(io::Error::other(
-                "the PipeWire thread ended before the stream node was ready",
-            )),
-        }
+            ),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                io::Error::other("the PipeWire thread ended before the stream node was ready")
+            }
+        };
+        // A loop thread stuck connecting to a hung daemon has not attached its channel and
+        // never sees `Quit`, so the drop must not wait for it: detach it.
+        drop(producer.threads.remove(0));
+        Err(failure)
     }
 
     /// The PipeWire id of the node.
@@ -1197,7 +1201,6 @@ fn capture_loop(
             return;
         }
         let (width, height) = source.size();
-        let format = source.format();
         shared
             .size
             .store(pack_size(width, height), Ordering::Relaxed);
@@ -1208,7 +1211,8 @@ fn capture_loop(
                 retries = 0;
                 pacer.mark(Instant::now());
                 scratch.stride = stride;
-                scratch.format = Some(format);
+                // Read after the call: the source may have switched shm format at this frame.
+                scratch.format = Some(source.format());
                 scratch.info = Some(info);
                 let was_fresh = {
                     let mut slot = lock(&shared.slot);

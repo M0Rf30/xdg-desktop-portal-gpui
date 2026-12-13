@@ -9,7 +9,7 @@ pub type WireFilter = (String, Vec<WirePattern>);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pattern {
-    /// `*.png`, matched against the file name without regard to case.
+    /// `*.png` in lower case, matched against the lower-cased file name.
     Glob(String),
     /// `image/png`, or `image/*` for every image type. A type matches the files that are
     /// that type or a kind of it.
@@ -30,7 +30,7 @@ impl Filter {
             .1
             .iter()
             .filter_map(|(kind, pattern)| match kind {
-                0 => Some(Pattern::Glob(pattern.clone())),
+                0 => Some(Pattern::Glob(pattern.to_lowercase())),
                 1 => Some(Pattern::Mime(pattern.clone())),
                 _ => None,
             })
@@ -54,7 +54,7 @@ impl Filter {
     /// Whether a file called `name` of type `mime` passes.
     pub fn matches(&self, db: &MimeDb, name: &str, mime: &str) -> bool {
         self.patterns.iter().any(|pattern| match pattern {
-            Pattern::Glob(glob) => glob_match(&glob.to_lowercase(), &name.to_lowercase()),
+            Pattern::Glob(glob) => glob_match(glob, &name.to_lowercase()),
             Pattern::Mime(wanted) => db.is_a(mime, wanted),
         })
     }

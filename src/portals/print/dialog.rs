@@ -19,7 +19,7 @@ use gpui::{
 use super::{
     cups::{self, Caps, Choice, Duplex, Listing, Media, Printer, Problem, State},
     job::{
-        Destination, FILE_PRINTER, FileFormat, Initial, Job, Margins, Orientation, PagesMode,
+        Destination, FileFormat, Initial, Job, Margins, Orientation, PagesMode,
         PaperHint, Selected, format_ranges, format_scale, parse_ranges, parse_scale,
     },
 };
@@ -56,16 +56,15 @@ enum Loaded {
     Ready(Caps),
 }
 
-/// The entry to start on: the app's printer, else the default one, else the first, else
+/// The entry to start on: the app's printer (never the file destination), else the default one, else the first, else
 /// the file destination.
 fn initial_selection(entries: &[Entry], wanted: Option<&str>) -> Option<usize> {
     let position = |f: &dyn Fn(&Entry) -> bool| entries.iter().position(f);
     wanted
         .and_then(|name| {
-            position(&|e| match e {
-                Entry::Printer(p) => p.name == name,
-                Entry::File => name == FILE_PRINTER,
-            })
+            // The app may not start the dialog on the file destination: a stray Enter
+            // would then write a file.
+            position(&|e| matches!(e, Entry::Printer(p) if p.name == name))
         })
         .or_else(|| position(&|e| matches!(e, Entry::Printer(p) if p.is_default)))
         .or_else(|| position(&|e| matches!(e, Entry::Printer(_))))
@@ -211,22 +210,28 @@ impl PrintDialog {
             .or(file_formats.first().copied())
             .unwrap_or(FileFormat::Pdf);
 
-        let path_text = initial
-            .file_path
-            .clone()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| {
-                let dir = Some(home.join("Documents"))
-                    .filter(|d| d.is_dir())
-                    .unwrap_or_else(|| home.clone());
-                let stem = initial
-                    .basename
-                    .clone()
-                    .unwrap_or_else(|| file_stem(&title));
-                dir.join(format!("{stem}.{}", format.extension()))
-                    .to_string_lossy()
-                    .into_owned()
-            });
+        // Only a file name is taken from the app, never a folder: the file lands in the
+        // user's own documents folder unless they say otherwise.
+        let path_text = {
+            let dir = Some(home.join("Documents"))
+                .filter(|d| d.is_dir())
+                .unwrap_or_else(|| home.clone());
+            let name = initial
+                .file_path
+                .as_deref()
+                .and_then(Path::file_name)
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| {
+                    let stem = initial
+                        .basename
+                        .as_deref()
+                        .and_then(|b| Path::new(b).file_name())
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| file_stem(&title));
+                    format!("{stem}.{}", format.extension())
+                });
+            dir.join(name).to_string_lossy().into_owned()
+        };
         let ranges_text = initial
             .ranges
             .as_deref()
@@ -1116,7 +1121,13 @@ impl Render for PrintDialog {
         let can_print = job.is_some();
         dialog::root(&self.focus, &t)
             .on_action(cx.listener(|this, _: &Cancel, window, _| this.reply.cancel(window)))
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                // Enter never overwrites: replacing a file takes a click on the button.
+                if this.is_file() && this.file_path(cx).is_some_and(|p| p.exists()) {
+                    return;
+                }
+                this.confirm(window, cx)
+            }))
             .child(dialog::header(
                 Some(widgets::icon("print-printer", 28.0, t.accent).into_any_element()),
                 self.title.clone(),
@@ -1156,6 +1167,7 @@ impl Render for PrintDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::portals::print::job::FILE_PRINTER;
 
     fn printer(name: &str, is_default: bool) -> Entry {
         Entry::Printer(Printer {
@@ -1173,10 +1185,11 @@ mod tests {
         assert_eq!(initial_selection(&entries, Some("A")), Some(0));
         assert_eq!(initial_selection(&entries, Some("Gone")), Some(1));
         assert_eq!(initial_selection(&entries, None), Some(1));
-        assert_eq!(initial_selection(&entries, Some(FILE_PRINTER)), Some(2));
+        assert_eq!(initial_selection(&entries, Some(FILE_PRINTER)), Some(1));
         let no_default = [printer("A", false), printer("B", false)];
         assert_eq!(initial_selection(&no_default, None), Some(0));
         assert_eq!(initial_selection(&[Entry::File], None), Some(0));
+        assert_eq!(initial_selection(&[Entry::File], Some(FILE_PRINTER)), Some(0));
         assert_eq!(initial_selection(&[], None), None);
     }
 

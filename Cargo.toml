@@ -16,6 +16,8 @@ gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "084c9de
 unicode-segmentation = "1"
 zbus = "6.6"
 futures = "0.3.34"
+# The async timer behind portals::screenshot::sleep; already linked through zbus.
+async-io = "2"
 log = "0.4.35"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 freedesktop-desktop-entry = "0.8.4"

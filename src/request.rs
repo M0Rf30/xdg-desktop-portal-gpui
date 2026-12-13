@@ -51,9 +51,17 @@ pub async fn run(
 ) -> Response {
     let (tx, closed) = oneshot::channel();
     let server = connection.object_server();
-    if let Err(e) = server.at(&handle, Object(Mutex::new(Some(tx)))).await {
-        log::warn!("cannot export request {handle}: {e}");
-        return failed();
+    // `Ok(Some(_))`: another request owns the handle; it must keep it, and not be removed below.
+    match server.at(&handle, Object(Mutex::new(Some(tx)))).await {
+        Ok(None) => {}
+        Ok(Some(_)) => {
+            log::warn!("request {handle} already exists");
+            return failed();
+        }
+        Err(e) => {
+            log::warn!("cannot export request {handle}: {e}");
+            return failed();
+        }
     }
     let response = match select(pin!(work), closed).await {
         Either::Left((response, _)) => response,

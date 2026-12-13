@@ -51,7 +51,7 @@ use zbus::{Connection, OwnedObjectPath, OwnedVariant, fdo};
 use super::clipboard;
 use super::screencast::{
     Answer, Ask, Sessions, Source, State, Stream, WindowId, decide, decode_restore, encode_restore,
-    lock, open_session, start_sources, streams_value, variant,
+    closed_by_compositor, lock, open_session, start_sources, streams_value, variant,
 };
 use crate::{
     bridge::{Ui, unblock},
@@ -309,6 +309,10 @@ impl Geometry {
 
 /// Asks niri for `request` over its IPC socket and returns the reply's payload.
 fn niri_request(stream: &mut BufReader<UnixStream>, request: &str) -> std::io::Result<Value> {
+    // A stalled niri must not pin the calling thread forever.
+    stream
+        .get_ref()
+        .set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
     writeln!(stream.get_mut(), "\"{request}\"")?;
     let mut line = String::new();
     stream.read_line(&mut line)?;
@@ -662,11 +666,14 @@ async fn available_devices() -> u32 {
         return *devices;
     }
     let Devices { keyboard, pointer } = unblock(virtual_input::available).await;
-    *DEVICES.get_or_init(|| {
-        let keyboard = if keyboard { KEYBOARD } else { 0 };
-        let pointer = if pointer { POINTER } else { 0 };
-        keyboard | pointer
-    })
+    let keyboard = if keyboard { KEYBOARD } else { 0 };
+    let pointer = if pointer { POINTER } else { 0 };
+    let devices = keyboard | pointer;
+    // A failed probe (the Wayland socket not ready yet) reads as "none" and must not stick.
+    if devices != 0 {
+        return *DEVICES.get_or_init(|| devices);
+    }
+    devices
 }
 
 fn lock_eis(started: &Started) -> std::sync::MutexGuard<'_, Eis> {
@@ -741,14 +748,12 @@ impl Portal {
         let sessions = self.sessions.clone();
         let connection_for_work = connection.clone();
         let work = async move {
-            let session = session_handle.to_string();
             let state = State::new(Some(Remote::default()));
             if !open_session(&connection_for_work, &sessions, session_handle, state).await {
                 return request::failed();
             }
-            let mut results = Results::new();
-            results.insert("session".into(), variant(session));
-            (request::SUCCESS, results)
+            // The interface defines no keys for these results.
+            (request::SUCCESS, Results::new())
         };
         request::run(connection, handle, work).await
     }
@@ -907,6 +912,7 @@ impl Portal {
                     }
                     Err(e) => {
                         log::warn!("cannot describe the streams: {e}");
+                        closed_by_compositor(&connection, &sessions, &session_handle).await;
                         return request::failed();
                     }
                 }
@@ -930,14 +936,18 @@ impl Portal {
                 compositor: compositor::current(),
                 windows: Mutex::new(None),
             };
-            let mut sessions = lock(&sessions);
-            let Some(remote) = sessions
+            let mut locked = lock(&sessions);
+            let Some(remote) = locked
                 .get_mut(&session_handle)
                 .and_then(|state| state.remote.as_mut())
             else {
                 log::warn!("session {session_handle} closed while starting");
                 return request::failed();
             };
+            if remote.started.is_some() {
+                log::warn!("session {session_handle} is already started");
+                return request::failed();
+            }
             remote.started = Some(Arc::new(started));
             remote.clipboard = clipboard;
             (request::SUCCESS, results)

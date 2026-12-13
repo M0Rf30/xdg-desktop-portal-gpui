@@ -10,7 +10,7 @@ use std::{
     collections::HashMap,
     io,
     path::Path,
-    process::{Command, Stdio},
+    process::Command,
 };
 
 use freedesktop_desktop_entry::get_languages_from_env;
@@ -178,15 +178,7 @@ fn open(id: &str, message: &Message, activation_token: Option<&str>) -> io::Resu
         command.env("XDG_ACTIVATION_TOKEN", token);
         command.env("DESKTOP_STARTUP_ID", token);
     }
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
+    desktop::spawn_reaped(&mut command)
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Email")]

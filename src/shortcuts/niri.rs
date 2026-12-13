@@ -11,7 +11,7 @@
 use std::{
     collections::VecDeque,
     io::{BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
+    os::unix::{fs::OpenOptionsExt, net::UnixStream},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -234,10 +234,21 @@ impl Worker {
             shortcut_id: "probe".into(),
             trigger: Trigger::parse("CTRL+ALT+F35").expect("a valid trigger"),
         };
-        let path =
-            std::env::temp_dir().join(format!("portal-gpui-probe-{}.kdl", std::process::id()));
+        // Not a predictable name in a shared /tmp: `create_new` never follows a symlink.
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let path = dir.join(format!("portal-gpui-probe-{}.kdl", std::process::id()));
+        let _ = std::fs::remove_file(&path);
         let text = kdl::render(&[probe], &self.exe, Mode::PressRelease);
-        let accepted = std::fs::write(&path, text).is_ok() && self.validate(&path) == Some(true);
+        let written = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
+            .is_ok();
+        let accepted = written && self.validate(&path) == Some(true);
         let _ = std::fs::remove_file(&path);
         log::info!(
             "niri {} key releases",

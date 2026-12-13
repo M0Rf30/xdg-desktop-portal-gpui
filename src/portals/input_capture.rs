@@ -723,7 +723,9 @@ impl Portal {
             .ok_or_else(|| fdo::Error::Failed("Unknown or unstarted session".into()))?;
         {
             let mut transport = lock(&state.transport);
-            if !matches!(*transport, Transport::Idle) {
+            // A server whose client has gone no longer counts as connected.
+            let gone = matches!(&*transport, Transport::Serving(server) if !server.feed().alive());
+            if !gone && !matches!(*transport, Transport::Idle) {
                 return Err(fdo::Error::Failed("Session is already connected".into()));
             }
             *transport = Transport::Connecting;

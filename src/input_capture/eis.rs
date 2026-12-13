@@ -31,7 +31,10 @@ use std::{
     collections::BTreeSet,
     io,
     os::{fd::OwnedFd, unix::net::UnixStream},
-    sync::{Arc, mpsc},
+    sync::{
+        Arc, mpsc,
+        atomic::{AtomicBool, Ordering},
+    },
     thread::JoinHandle,
 };
 
@@ -109,9 +112,14 @@ enum Message {
 /// How the capturing side talks to the server. Cheap to clone; sends never block, and are
 /// dropped once the server is gone.
 #[derive(Clone)]
-pub struct Feed(Sender<Message>);
+pub struct Feed(Sender<Message>, Arc<AtomicBool>);
 
 impl Feed {
+    /// Whether the server still has a client to feed: false once the client has gone.
+    pub fn alive(&self) -> bool {
+        self.1.load(Ordering::Acquire)
+    }
+
     /// The compositor's keymap, when it is not the one the server was started with.
     pub fn keymap(&self, keymap: Arc<Keymap>) {
         let _ = self.0.send(Message::Keymap(keymap));
@@ -232,6 +240,8 @@ struct Thread {
     held_keys: BTreeSet<u32>,
     held_buttons: BTreeSet<u32>,
     stop: LoopSignal,
+    /// Cleared when the client is gone, for the [`Feed`]s.
+    alive: Arc<AtomicBool>,
 }
 
 impl Thread {
@@ -479,6 +489,7 @@ impl Thread {
 
     fn finish(&mut self) -> PostAction {
         self.client = None;
+        self.alive.store(false, Ordering::Release);
         self.stop.stop();
         PostAction::Remove
     }
@@ -545,13 +556,17 @@ impl Server {
         let (server_end, client_end) = UnixStream::pair()?;
         let (messages, channel) = channel::channel();
         let (ready_tx, ready_rx) = mpsc::channel();
+        let alive = Arc::new(AtomicBool::new(true));
         let thread = std::thread::Builder::new()
             .name("eis-capture".into())
-            .spawn(move || serve(config, keymap, server_end, channel, &ready_tx))?;
+            .spawn({
+                let alive = alive.clone();
+                move || serve(config, keymap, server_end, channel, &ready_tx, alive)
+            })?;
         match ready_rx.recv() {
             Ok(Ok(())) => Ok((
                 Self {
-                    feed: Feed(messages),
+                    feed: Feed(messages, alive),
                     thread: Some(thread),
                 },
                 client_end.into(),
@@ -584,6 +599,7 @@ fn serve(
     socket: UnixStream,
     messages: Channel<Message>,
     ready: &mpsc::Sender<io::Result<()>>,
+    alive: Arc<AtomicBool>,
 ) {
     let mut event_loop = match EventLoop::<Thread>::try_new() {
         Ok(event_loop) => event_loop,
@@ -600,6 +616,7 @@ fn serve(
         held_keys: BTreeSet::new(),
         held_buttons: BTreeSet::new(),
         stop: event_loop.get_signal(),
+        alive,
     };
     let handle = event_loop.handle();
     let inserted = eis::Context::new(socket)

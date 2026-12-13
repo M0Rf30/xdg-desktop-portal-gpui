@@ -420,10 +420,16 @@ impl Wl {
 
     fn raise(&mut self) {
         for strip in self.barriers.clone() {
+            // Below wl_output v4 outputs have no name; the only one there is can be no other.
+            let nameless_only = match self.outputs.as_slice() {
+                [only] if only.name.is_none() => Some(only),
+                _ => None,
+            };
             let Some(output) = self
                 .outputs
                 .iter()
                 .find(|o| o.name.as_deref() == Some(strip.output.as_str()))
+                .or(nameless_only)
             else {
                 log::warn!(
                     "barrier {} is on {}, which the compositor does not list",
@@ -520,6 +526,13 @@ impl Wl {
         };
         if self.layout_unsettled() {
             log::debug!("capture {id} is dropped: the monitors changed before it began");
+            let effects = self.machine.release(id);
+            self.run(effects);
+            return;
+        }
+        if self.feed.as_ref().is_some_and(|feed| !feed.alive()) {
+            // The app's EI client is gone: nobody would receive what is captured.
+            log::debug!("capture {id} is dropped: the EIS client has gone");
             let effects = self.machine.release(id);
             self.run(effects);
             return;

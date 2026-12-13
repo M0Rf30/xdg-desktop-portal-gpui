@@ -38,6 +38,7 @@ use zbus::{Array, Connection, OwnedObjectPath, OwnedVariant, Structure, Variant,
 
 pub(super) use self::restore::{decode_restore, encode_restore};
 pub(super) use self::session::{Sessions, State, lock, open_session};
+pub(in crate::portals) use self::session::closed_by_compositor;
 use self::{
     picker::{Pick, Picker, Spec, items},
     restore::{Restored, restore},

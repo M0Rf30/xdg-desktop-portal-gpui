@@ -162,9 +162,10 @@ impl Portal {
                 Variant::from(chosen).try_into().expect("a string"),
             );
             // The serialized icon travels as a variant inside the variant of the dictionary.
-            let icon = Variant::Variant(Box::new(
-                (*icon_v).try_clone().expect("no file descriptors"),
-            ));
+            let Ok(icon) = (*icon_v).try_clone() else {
+                return request::failed();
+            };
+            let icon = Variant::Variant(Box::new(icon));
             results.insert("icon".into(), icon.try_into().expect("a variant"));
             (request::SUCCESS, results)
         };
@@ -331,8 +332,14 @@ impl Render for Install {
 
         dialog::root(&self.focus, &t)
             .on_action(cx.listener(|this, _: &Cancel, window, _| this.reply.cancel(window)))
-            .child(dialog::header(None, title, subtitle, &t))
-            .child(dialog::body().child(card))
+            .child(
+                // A clamped window must still show the buttons: the content scrolls instead.
+                dialog::body()
+                    .id("launcher-body")
+                    .overflow_y_scroll()
+                    .child(dialog::header(None, title, subtitle, &t))
+                    .child(card),
+            )
             .child(
                 dialog::footer(&t)
                     .child(

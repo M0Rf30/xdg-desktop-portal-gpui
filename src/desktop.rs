@@ -170,16 +170,32 @@ pub fn launch(id: &str, uris: &[&str], activation_token: Option<&str>) -> std::i
     if let Some(dir) = entry.desktop_entry("Path") {
         command.current_dir(dir);
     }
+    spawn_reaped(&mut command)
+}
+
+/// How long [`spawn_reaped`] waits to see whether the command fails right away.
+const EARLY_EXIT: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Starts `command` with no terminal and reaps it in the background; with systemd-run the app
+/// itself is not our child. A command that exits unsuccessfully within [`EARLY_EXIT`] (a
+/// missing user manager, a bad unit, an app that dies at once) is an error.
+pub fn spawn_reaped(command: &mut Command) -> std::io::Result<()> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    // Reap it; with systemd-run the app itself is not our child.
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = child.wait();
+        let _ = tx.send(child.wait());
     });
-    Ok(())
+    match rx.recv_timeout(EARLY_EXIT) {
+        Ok(Ok(status)) if !status.success() => Err(std::io::Error::other(format!(
+            "the command exited at once with {status}"
+        ))),
+        Ok(Err(e)) => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// Whether the boolean key `key` of the desktop entry is `true`.
@@ -430,7 +446,17 @@ pub fn set_default(mime: &str, id: &str) -> std::io::Result<()> {
 
 /// [`set_default`] for the config directory `config_home`.
 fn set_default_in(config_home: &Path, mime: &str, id: &str) -> std::io::Result<()> {
-    let link = config_home.join("mimeapps.list");
+    // A desktop-specific list that already sets the type beats the generic one in
+    // `default_for`, so it is the one to update.
+    let link = std::env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .split(':')
+        .filter(|d| !d.is_empty() && !d.contains('/'))
+        .map(|d| config_home.join(format!("{}-mimeapps.list", d.to_lowercase())))
+        .find(|path| {
+            std::fs::read_to_string(path).is_ok_and(|text| defines_default(&text, mime))
+        })
+        .unwrap_or_else(|| config_home.join("mimeapps.list"));
     let text = match std::fs::read_to_string(&link) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -463,6 +489,18 @@ fn set_default_in(config_home: &Path, mime: &str, id: &str) -> std::io::Result<(
         let _ = std::fs::remove_file(&tmp);
     }
     written
+}
+
+/// Whether `[Default Applications]` of `text` has a line for `mime`.
+fn defines_default(text: &str, mime: &str) -> bool {
+    let mut in_defaults = false;
+    text.lines().map(str::trim).any(|line| {
+        if line.starts_with('[') {
+            in_defaults = line == "[Default Applications]";
+            return false;
+        }
+        in_defaults && line.split_once('=').is_some_and(|(key, _)| key.trim() == mime)
+    })
 }
 
 /// `text` with `mime=desktop_file` as the only entry for `mime` in `[Default Applications]`.

@@ -35,9 +35,14 @@ impl Ui {
 pub async fn unblock<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = oneshot::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(work());
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
     });
-    rx.await.expect("the worker thread always sends its result")
+    match rx.await {
+        Ok(Ok(value)) => value,
+        // Re-raise the worker's own payload so its message survives.
+        Ok(Err(payload)) => std::panic::resume_unwind(payload),
+        Err(_) => unreachable!("the worker thread always sends its result"),
+    }
 }
 
 /// Runs the jobs sent through [`Ui`] for as long as the app runs.

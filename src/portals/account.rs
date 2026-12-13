@@ -20,7 +20,7 @@ use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 use crate::{
     bridge::{Ui, unblock},
     desktop,
-    dialog::{self, Cancel, Reply},
+    dialog::{self, Cancel, Confirm, Reply},
     input::{self, InputState},
     request::{self, Results},
     theme::Theme,
@@ -309,6 +309,7 @@ impl Render for Share {
 
         dialog::root(&self.focus, &t)
             .on_action(cx.listener(|this, _: &Cancel, window, _| this.reply.cancel(window)))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
             .child(dialog::header(
                 None,
                 title,

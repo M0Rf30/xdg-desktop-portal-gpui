@@ -82,13 +82,12 @@ pub fn read(dir: PathBuf, want: Want, db: Arc<MimeDb>, tx: mpsc::UnboundedSender
         }
     };
     // Names the folder asks to hide, one per line, as GLib honours.
-    let hidden: HashSet<String> = std::fs::read_to_string(dir.join(".hidden"))
-        .unwrap_or_default()
-        .lines()
-        .map(str::to_owned)
-        .collect();
+    let hidden = read_hidden(&dir);
     let mut batch = Vec::with_capacity(BATCH);
     for item in reader.flatten() {
+        if tx.is_closed() {
+            return;
+        }
         if let Some(entry) = entry(&item, &hidden, want, &db) {
             batch.push(entry);
         }
@@ -104,6 +103,33 @@ pub fn read(dir: PathBuf, want: Want, db: Arc<MimeDb>, tx: mpsc::UnboundedSender
         let _ = tx.unbounded_send(Chunk::Entries(batch));
     }
     let _ = tx.unbounded_send(Chunk::Done);
+}
+
+/// The names `dir/.hidden` lists. Only a regular file of sane size counts: a FIFO there would
+/// block the reader forever.
+fn read_hidden(dir: &Path) -> HashSet<String> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    const LIMIT: u64 = 1 << 20;
+    let Ok(file) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(dir.join(".hidden"))
+    else {
+        return HashSet::new();
+    };
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return HashSet::new();
+    }
+    let mut bytes = Vec::new();
+    if file.take(LIMIT).read_to_end(&mut bytes).is_err() {
+        return HashSet::new();
+    }
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// A readable reason for a failed read, without the OS error number.

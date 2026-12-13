@@ -56,7 +56,19 @@ impl Store {
     fn read(path: &Path) -> Apps {
         match std::fs::read_to_string(path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                log::warn!("ignoring unreadable {}: {e}", path.display());
+                // The next `remember` overwrites the file: keep what could not be read.
+                let bad = path.with_extension("json.bad");
+                match std::fs::rename(path, &bad) {
+                    Ok(()) => log::warn!(
+                        "unreadable {} moved to {}: {e}",
+                        path.display(),
+                        bad.display()
+                    ),
+                    Err(re) => log::warn!(
+                        "ignoring unreadable {} ({e}); cannot back it up: {re}",
+                        path.display()
+                    ),
+                }
                 Apps::new()
             }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Apps::new(),

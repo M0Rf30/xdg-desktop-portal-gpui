@@ -20,7 +20,7 @@ use std::{
     os::{fd::OwnedFd, unix::net::UnixStream},
     path::PathBuf,
     process::{Command, Output, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::job::Margins;
@@ -58,19 +58,56 @@ pub struct Listing {
 }
 
 fn run(program: &str, args: &[&str]) -> io::Result<Output> {
-    Command::new(program)
-        .args(args)
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .output()
+    let mut command = Command::new(program);
+    command.args(args).env("LC_ALL", "C").stdin(Stdio::null());
+    output_within(command, TOOL_TIMEOUT)
 }
 
 /// Like [`run`], in the user's locale.
 fn run_localised(program: &str, args: &[&str]) -> io::Result<Output> {
-    Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::null());
+    output_within(command, TOOL_TIMEOUT)
+}
+
+/// How long a CUPS query may take: a hung scheduler or a dead network printer must not keep
+/// the dialog from appearing.
+const TOOL_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// `command.output()`, killing the child when it outlives `limit`.
+fn output_within(mut command: Command, limit: Duration) -> io::Result<Output> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    fn drain<R: io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            buf
+        })
+    }
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "timed out"));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    Ok(Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
 }
 
 fn stdout(output: &Output) -> String {
@@ -866,11 +903,9 @@ pub fn fetch_caps(name: &str) -> Caps {
 pub fn print(args: &[String], input: OwnedFd) -> Result<(), String> {
     // A document written through the descriptor may have left it at the end.
     let _ = nix::unistd::lseek(&input, 0, nix::unistd::Whence::SeekSet);
-    let output = Command::new("lp")
-        .args(args)
-        .env("LC_ALL", "C")
-        .stdin(Stdio::from(input))
-        .output()
+    let mut lp = Command::new("lp");
+    lp.args(args).env("LC_ALL", "C").stdin(Stdio::from(input));
+    let output = output_within(lp, Duration::from_secs(120))
         .map_err(|e| format!("cannot run lp: {e}"))?;
     if output.status.success() {
         log::info!("{}", String::from_utf8_lossy(&output.stdout).trim());

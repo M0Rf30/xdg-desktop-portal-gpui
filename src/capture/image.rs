@@ -348,12 +348,18 @@ pub fn compose(shots: &[OutputShot]) -> Option<Image> {
     };
     let row = layout.width as usize * 4;
     for (shot, place) in shots.iter().zip(&layout.places) {
-        let fitted = shot.image.resized(place.width, place.height);
+        // Borrowed when the monitor already has the canvas' resolution: no extra frame copy.
+        let fitted: std::borrow::Cow<'_, [u8]> =
+            if (place.width, place.height) == (shot.image.width, shot.image.height) {
+                std::borrow::Cow::Borrowed(&shot.image.rgba)
+            } else {
+                std::borrow::Cow::Owned(shot.image.resized(place.width, place.height).rgba)
+            };
         let len = place.width as usize * 4;
         for y in 0..place.height as usize {
             let from = y * len;
             let to = (place.y as usize + y) * row + place.x as usize * 4;
-            canvas.rgba[to..to + len].copy_from_slice(&fitted.rgba[from..from + len]);
+            canvas.rgba[to..to + len].copy_from_slice(&fitted[from..from + len]);
         }
     }
     Some(canvas)

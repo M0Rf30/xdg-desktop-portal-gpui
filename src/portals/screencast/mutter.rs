@@ -429,6 +429,11 @@ pub(super) async fn start(
             log::warn!("session {session_handle} closed while starting");
             return None;
         };
+        if state.cast.is_some() {
+            // The guard stops the compositor session this Start made.
+            log::warn!("session {session_handle} is already started");
+            return None;
+        }
         state.cast = Some(Running::Mutter(Cast {
             session: guard.disarm(),
             _watch: watch_tx,

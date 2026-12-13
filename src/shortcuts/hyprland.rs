@@ -546,16 +546,16 @@ mod tests {
     #[test]
     fn a_refused_bind_is_reported_and_removed() {
         let mut fake = Fake::new(json!([]));
-        fake.refuses.push("Hyper_L");
+        fake.refuses.push("XF86Launch1");
         let mut engine = engine(fake);
-        let refused = engine.set(vec![bind("ok", "LOGO+a"), bind("bad", "LOGO+Hyper_L")]);
-        assert_eq!(refused, [bind("bad", "LOGO+Hyper_L")]);
+        let refused = engine.set(vec![bind("ok", "LOGO+a"), bind("bad", "LOGO+XF86Launch1")]);
+        assert_eq!(refused, [bind("bad", "LOGO+XF86Launch1")]);
         let sent = requests(&mut engine);
         assert_eq!(sent.len(), 3);
         assert!(sent[0].starts_with("[[BATCH]]keyword bind SUPER, A,"));
-        assert!(sent[1].starts_with("[[BATCH]]keyword bind SUPER, Hyper_L,"));
+        assert!(sent[1].starts_with("[[BATCH]]keyword bind SUPER, XF86Launch1,"));
         // What the failed batch may have left is taken back.
-        assert_eq!(sent[2], "keyword unbind SUPER, Hyper_L");
+        assert_eq!(sent[2], "keyword unbind SUPER, XF86Launch1");
     }
 
     #[test]
@@ -681,15 +681,15 @@ mod tests {
     #[test]
     fn a_refused_lua_bind_is_reported_and_removed() {
         let mut fake = Fake::lua(json!([]));
-        fake.refuses.push("Hyper_L");
+        fake.refuses.push("XF86Launch1");
         let mut engine = engine(fake);
-        let refused = engine.set(vec![bind("ok", "LOGO+a"), bind("bad", "LOGO+Hyper_L")]);
-        assert_eq!(refused, [bind("bad", "LOGO+Hyper_L")]);
+        let refused = engine.set(vec![bind("ok", "LOGO+a"), bind("bad", "LOGO+XF86Launch1")]);
+        assert_eq!(refused, [bind("bad", "LOGO+XF86Launch1")]);
         let sent = requests(&mut engine);
         assert_eq!(sent.len(), 3);
-        assert!(sent[1].starts_with("eval hl.bind(\"SUPER + Hyper_L\""));
+        assert!(sent[1].starts_with("eval hl.bind(\"SUPER + XF86Launch1\""));
         // What the failed eval may have left is taken back.
-        assert_eq!(sent[2], "eval hl.unbind(\"SUPER + Hyper_L\")");
+        assert_eq!(sent[2], "eval hl.unbind(\"SUPER + XF86Launch1\")");
     }
 
     #[test]

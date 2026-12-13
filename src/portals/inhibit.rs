@@ -619,21 +619,34 @@ impl Portal {
         };
 
         // Registered before anything is taken, so a Close that arrives meanwhile finds it.
-        lock(&hub.state).inhibitions.insert(
-            handle.clone(),
-            Inhibition {
-                sender,
-                held: Held::default(),
-            },
-        );
+        {
+            let mut state = lock(&hub.state);
+            // A reused handle must not displace another request's inhibition.
+            if state.inhibitions.contains_key(&handle) {
+                return Err(failed(format!("request {handle} already exists")));
+            }
+            state.inhibitions.insert(
+                handle.clone(),
+                Inhibition {
+                    sender,
+                    held: Held::default(),
+                },
+            );
+        }
         let request = Request {
             hub: hub.clone(),
             handle: handle.clone(),
         };
-        let exported = connection.object_server().at(&handle, request).await;
-        if let Err(e) = exported {
-            lock(&hub.state).inhibitions.remove(&handle);
-            return Err(failed(format!("cannot export request {handle}: {e}")));
+        match connection.object_server().at(&handle, request).await {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                lock(&hub.state).inhibitions.remove(&handle);
+                return Err(failed(format!("request {handle} already exists")));
+            }
+            Err(e) => {
+                lock(&hub.state).inhibitions.remove(&handle);
+                return Err(failed(format!("cannot export request {handle}: {e}")));
+            }
         }
 
         let held = match hub.acquire(flags, &who, &reason).await {
@@ -671,26 +684,42 @@ impl Portal {
         let hub = self.hub(connection).clone();
         let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
         let (response, _) = request::run(connection, handle, async {
-            lock(&hub.state).sessions.insert(
-                session_handle.clone(),
-                MonitorSession {
-                    sender,
-                    answered: false,
-                },
-            );
+            {
+                let mut state = lock(&hub.state);
+                // A reused handle must not displace another monitor's session.
+                if state.sessions.contains_key(&session_handle) {
+                    log::warn!("session {session_handle} already exists");
+                    return request::failed();
+                }
+                state.sessions.insert(
+                    session_handle.clone(),
+                    MonitorSession {
+                        sender,
+                        answered: false,
+                    },
+                );
+            }
             let session = Session {
                 hub: hub.clone(),
                 handle: session_handle.clone(),
             };
-            let exported = hub
+            match hub
                 .connection
                 .object_server()
                 .at(&session_handle, session)
-                .await;
-            if let Err(e) = exported {
-                log::warn!("cannot export session {session_handle}: {e}");
-                lock(&hub.state).sessions.remove(&session_handle);
-                return request::failed();
+                .await
+            {
+                Ok(None) => {}
+                Ok(Some(_)) => {
+                    log::warn!("session {session_handle} already exported");
+                    lock(&hub.state).sessions.remove(&session_handle);
+                    return request::failed();
+                }
+                Err(e) => {
+                    log::warn!("cannot export session {session_handle}: {e}");
+                    lock(&hub.state).sessions.remove(&session_handle);
+                    return request::failed();
+                }
             }
             hub.start_monitor();
             hub.tell_monitor(Command::SessionsChanged);

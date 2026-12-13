@@ -89,6 +89,25 @@ pub fn bindings(
     found
 }
 
+/// The lines of `config`, those ending in a backslash joined with the next one as sway does.
+fn logical_lines(config: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut pending = String::new();
+    for line in config.lines() {
+        match line.strip_suffix('\\') {
+            Some(head) => pending.push_str(head),
+            None => {
+                pending.push_str(line);
+                lines.push(std::mem::take(&mut pending));
+            }
+        }
+    }
+    if !pending.is_empty() {
+        lines.push(pending);
+    }
+    lines
+}
+
 fn scan(
     config: &str,
     base: &Path,
@@ -99,7 +118,7 @@ fn scan(
 ) {
     // Inside `mode "x" {`, `bar {` and the like the binds are not the default mode's.
     let mut nested = 0usize;
-    for line in config.lines() {
+    for line in logical_lines(config) {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -193,27 +212,30 @@ pub fn read_includes(pattern: &str, base: &Path) -> Vec<Included> {
 /// `~`, `$VAR` and `${VAR}` expanded, and a relative path put under `base`.
 fn expand(pattern: &str, base: &Path) -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
-    let mut text = match pattern.strip_prefix('~') {
+    let text = match pattern.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{home}{rest}"),
         _ => pattern.to_owned(),
     };
-    while let Some(start) = text.find('$') {
-        let rest = &text[start + 1..];
-        let (name, end) = match rest.strip_prefix('{').and_then(|r| r.split_once('}')) {
-            Some((name, _)) => (name.to_owned(), start + name.len() + 3),
+    // One pass over the pattern: a `$` inside a value is not expanded again.
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find('$') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let (name, tail) = match after.strip_prefix('{').and_then(|r| r.split_once('}')) {
+            Some((name, tail)) => (name, tail),
             None => {
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                    .collect();
-                let end = start + 1 + name.len();
-                (name, end)
+                let len = after
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .unwrap_or(after.len());
+                after.split_at(len)
             }
         };
-        let value = std::env::var(&name).unwrap_or_default();
-        text.replace_range(start..end, &value);
+        out.push_str(&std::env::var(name).unwrap_or_default());
+        rest = tail;
     }
-    base.join(text)
+    out.push_str(rest);
+    base.join(out)
 }
 
 #[cfg(test)]

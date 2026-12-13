@@ -108,6 +108,12 @@ impl Portal {
                 return request::failed();
             };
             let target = if preview {
+                // Refuse before the preview decodes something that is no picture.
+                let checked = source.clone();
+                if let Err(e) = unblock(move || open_picture(&checked).map(drop)).await {
+                    log::warn!("not a usable picture: {e}");
+                    return request::failed();
+                }
                 let shown = source.clone();
                 let picked = dialog::show(
                     &ui,
@@ -213,12 +219,14 @@ fn portable(name: &str) -> String {
         .collect()
 }
 
-/// Copies `source` into `dir` and returns the copy. `source` must be a regular image file
-/// of at most [`MAX_PICTURE_BYTES`]. An existing file of the same name and content is
-/// reused; one with different content gets a numeric suffix. New files are private (0600).
-fn store(source: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+/// Opens `source` if it is a regular, not oversized file with an image signature. Opened
+/// without blocking so that a FIFO cannot hang the caller.
+fn open_picture(source: &Path) -> std::io::Result<(std::fs::File, u64)> {
     let invalid = |msg: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg.to_owned());
-    let mut input = std::fs::File::open(source)?;
+    let mut input = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(source)?;
     let meta = input.metadata()?;
     if !meta.is_file() {
         return Err(invalid("not a regular file"));
@@ -239,6 +247,15 @@ fn store(source: &Path, dir: &Path) -> std::io::Result<PathBuf> {
     if !is_image(&head[..filled]) {
         return Err(invalid("not a recognised image"));
     }
+    Ok((input, len))
+}
+
+/// Copies `source` into `dir` and returns the copy. `source` must be a regular image file
+/// of at most [`MAX_PICTURE_BYTES`]. An existing file of the same name and content is
+/// reused; one with different content gets a numeric suffix. New files are private (0600).
+fn store(source: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+    let invalid = |msg: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg.to_owned());
+    let (mut input, len) = open_picture(source)?;
     std::fs::create_dir_all(dir)?;
     let stem = source
         .file_stem()
@@ -735,7 +752,7 @@ impl Render for Preview {
         let t = Theme::get(cx);
         let preview = widgets::card(&t)
             .flex_1()
-            .min_h_0()
+            .min_h(px(120.0))
             .overflow_hidden()
             .child(
                 img(self.image.clone())

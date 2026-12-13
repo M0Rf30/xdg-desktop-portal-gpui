@@ -18,8 +18,8 @@ fn main() {
         .iter()
         .map(|name| {
             format!(
-                "(\"icons/{name}.svg\", include_bytes!(\"{}\").as_slice()),\n",
-                dir.join(format!("{name}.svg")).display()
+                "(\"icons/{name}.svg\", include_bytes!({:?}).as_slice()),\n",
+                dir.join(format!("{name}.svg")).to_string_lossy()
             )
         })
         .collect();

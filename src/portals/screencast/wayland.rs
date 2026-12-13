@@ -290,14 +290,16 @@ pub(super) async fn start(
     }
 
     let attached = match lock(sessions).get_mut(handle) {
-        Some(state) => {
+        // A overlapping Start must not replace the running cast.
+        Some(state) if state.cast.is_none() => {
             state.cast = Some(Cast::Wayland(producers));
             None
         }
-        None => Some(producers),
+        Some(_) => Some((producers, "already started")),
+        None => Some((producers, "closed while starting")),
     };
-    if let Some(producers) = attached {
-        log::warn!("session {handle} closed while starting");
+    if let Some((producers, why)) = attached {
+        log::warn!("session {handle} {why}");
         release(producers).await;
         return None;
     }

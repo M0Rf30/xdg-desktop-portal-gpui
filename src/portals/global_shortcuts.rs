@@ -184,6 +184,8 @@ impl Shared {
     /// own request reports the outcome) hear of shortcuts that lost their key meanwhile.
     async fn apply(&self, except: Option<&OwnedObjectPath>) {
         let _guard = self.sync.lock().await;
+        // Before the loop below optimistically marks every wanted shortcut bound.
+        let before = self.bound_state();
         let wanted: Vec<Bind> = {
             let mut sessions = self.sessions();
             let mut wanted = Vec::new();
@@ -202,7 +204,6 @@ impl Shared {
             }
             wanted
         };
-        let before = self.bound_state();
         let (binds, lost) = shortcuts::dedupe(wanted);
         self.mark(&lost, false, false);
         let refused = self.backend.set(binds).await;
@@ -623,16 +624,27 @@ impl Portal {
                 .iter()
                 .map(|r| Shortcut::new(&r.id, &r.description, chosen.get(&r.id).cloned().flatten()))
                 .collect();
-            if self.adopt(&session_handle, &shortcuts).is_none() {
-                return request::failed();
-            }
-            self.remember(&app_id, &shortcuts).await;
-            self.shared.apply(Some(&session_handle)).await;
             let ids: Vec<String> = wanted.into_iter().map(|r| r.id).collect();
-            (
-                request::SUCCESS,
-                listing(&self.current(&session_handle, &ids)),
-            )
+            // Adopting and applying must not be dropped halfway when the request is closed: the
+            // state would then disagree with the compositor. So they run on their own thread.
+            let (tx, rx) = futures::channel::oneshot::channel();
+            let portal = Portal {
+                shared: self.shared.clone(),
+            };
+            let handle = session_handle.clone();
+            std::thread::spawn(move || {
+                let done = block_on(async {
+                    portal.adopt(&handle, &shortcuts)?;
+                    portal.remember(&app_id, &shortcuts).await;
+                    portal.shared.apply(Some(&handle)).await;
+                    Some(portal.current(&handle, &ids))
+                });
+                let _ = tx.send(done);
+            });
+            match rx.await {
+                Ok(Some(current)) => (request::SUCCESS, listing(&current)),
+                _ => request::failed(),
+            }
         };
         request::run(connection, handle, work).await
     }
@@ -680,6 +692,11 @@ impl Portal {
         let Some((app_id, shortcuts)) = self
             .shared
             .with_session(&session_handle, |s| {
+                // Nothing bound yet: confirming an empty dialog would mark the session as bound
+                // and hide the saved shortcuts from `ListShortcuts`.
+                if s.shortcuts.is_empty() {
+                    return None;
+                }
                 let first = !std::mem::replace(&mut s.configuring, true);
                 first.then(|| (s.app_id.clone(), s.shortcuts.clone()))
             })

@@ -195,11 +195,20 @@ fn valid_key(key: String) -> Option<String> {
     if !plain(&key) {
         return None;
     }
-    if xkb::keysym_from_name(&key, xkb::KEYSYM_NO_FLAGS).raw() != 0 {
-        return Some(key);
+    // Pressing a modifier alone never completes a bind, so such a key could never fire.
+    let usable = |sym: xkb::Keysym| {
+        let raw = sym.raw();
+        raw != 0
+            && !(0xffe1..=0xffee).contains(&raw)
+            && !(0xfe01..=0xfe13).contains(&raw)
+            && raw != 0xff7e
+    };
+    let sym = xkb::keysym_from_name(&key, xkb::KEYSYM_NO_FLAGS);
+    if sym.raw() != 0 {
+        return usable(sym).then_some(key);
     }
     let sym = xkb::keysym_from_name(&key, xkb::KEYSYM_CASE_INSENSITIVE);
-    (sym.raw() != 0)
+    usable(sym)
         .then(|| xkb::keysym_get_name(sym))
         .filter(|name| plain(name))
 }
@@ -430,6 +439,13 @@ mod tests {
         assert_eq!(parse("NUM+KP_1").sway(), "KP_1");
         assert_eq!(parse("XF86AudioMute").sway(), "XF86AudioMute");
         assert_eq!(parse("LOGO+Page_Down").sway(), "Mod4+Page_Down");
+    }
+
+    #[test]
+    fn modifier_keys_cannot_be_the_key_of_a_bind() {
+        assert_eq!(Trigger::parse("LOGO+Super_L"), None);
+        assert_eq!(Trigger::parse("CTRL+shift_r"), None);
+        assert!(Trigger::parse("LOGO+XF86Launch1").is_some());
     }
 
     #[test]

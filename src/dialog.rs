@@ -29,7 +29,8 @@ use std::{
 use futures::channel::oneshot;
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext, Bounds, Context, DisplayId, Div, FocusHandle,
-    InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString, Styled,
+    InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString, Stateful,
+    StatefulInteractiveElement, Styled,
     TitlebarOptions, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, div,
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
     prelude::FluentBuilder,
@@ -263,6 +264,15 @@ where
                     return;
                 }
             };
+            // Closed while the display was reconnecting: no window, no GPU work for it.
+            let cancelled = state.lock().unwrap_or_else(|e| e.into_inner()).cancelled;
+            if cancelled {
+                drop(connected);
+                // No window will close to arm the release of the reconnected display.
+                cx.update(memory::schedule_release);
+                let _ = opened_tx.send(Ok(()));
+                return;
+            }
             let opening = cx.update(|cx| open_window(options, tx, build, cx));
             let opened = match opening.await {
                 Ok(handle) => cx.update(|cx| {
@@ -277,7 +287,11 @@ where
                     cx.activate(true);
                     Ok(())
                 }),
-                Err(e) => Err(format!("{e:#}")),
+                Err(e) => {
+                    // No window to close later, so arm the release of the display here.
+                    cx.update(memory::schedule_release);
+                    Err(format!("{e:#}"))
+                }
             };
             drop(connected);
             let _ = opened_tx.send(opened);
@@ -291,6 +305,12 @@ where
     // A view dropped without an answer is a cancel.
     Ok(rx.await.ok())
 }
+
+/// Logical pixels left free on each side of the display around a dialog.
+const SCREEN_MARGIN: f32 = 32.0;
+
+/// The smallest size a dialog is clamped to, however small the display reports itself.
+const MIN_CLAMP: (f32, f32) = (320.0, 200.0);
 
 /// Starts opening the window of a dialog, which appears asynchronously. The display has to be
 /// connected, for the size of the text and the places of the displays.
@@ -315,6 +335,19 @@ where
     let window_options = if options.overlay {
         overlay_window(options.overlay_output.as_deref(), cx)
     } else {
+        // The size is capped to the display's usable area less a margin, so a dialog never
+        // outgrows the screen; bodies scroll and the footer stays in view.
+        let (max_w, max_h) = cx
+            .primary_display()
+            .map(|d| {
+                let usable = d.visible_bounds().size;
+                (
+                    (f32::from(usable.width) - 2.0 * SCREEN_MARGIN).max(MIN_CLAMP.0),
+                    (f32::from(usable.height) - 2.0 * SCREEN_MARGIN).max(MIN_CLAMP.1),
+                )
+            })
+            .unwrap_or((f32::MAX, f32::MAX));
+        let (width, height) = (width.min(max_w), height.min(max_h));
         let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         WindowOptions {
             titlebar: Some(TitlebarOptions {
@@ -434,9 +467,19 @@ pub fn header(
         .child(text)
 }
 
-/// The middle of a dialog, taking the space between the header and the buttons.
-pub fn body() -> Div {
-    div().flex().flex_col().flex_1().min_h_0().gap_3()
+/// The middle of a dialog, taking the space between the header and the buttons, scrolling
+/// when it does not fit.
+pub fn body() -> Stateful<Div> {
+    // Scrolls when the window is smaller than its content (a clamped or compositor-imposed
+    // size), so the footer's buttons are never pushed out of view.
+    div()
+        .id("dialog-body")
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .gap_3()
+        .overflow_y_scroll()
 }
 
 /// The bottom row of buttons, aligned to the right (the left, the answer first, in a

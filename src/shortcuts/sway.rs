@@ -175,7 +175,11 @@ impl<C: Commands> Binds for Sway<C> {
             }
             press = retry;
         }
-        press?;
+        if let Err(e) = press {
+            // A refusal with an error text may still have installed the bind.
+            self.unbind(bind);
+            return Err(e);
+        }
         self.run(&release_command(&exe, bind)).inspect_err(|_| {
             self.unbind(bind);
         })
@@ -447,17 +451,18 @@ mod tests {
     #[test]
     fn a_key_sway_refuses_is_reported_and_leaves_nothing_behind() {
         let mut fake = Fake::new("");
-        fake.unknown_keys.push("Hyper_L");
+        fake.unknown_keys.push("XF86Launch1");
         let mut engine = engine(fake);
         let refused = engine.set(vec![
             bind("ok", "LOGO+a"),
-            bind_of("org.example.App", "bad", "LOGO+Hyper_L"),
+            bind_of("org.example.App", "bad", "LOGO+XF86Launch1"),
         ]);
-        assert_eq!(refused, [bind("bad", "LOGO+Hyper_L")]);
+        assert_eq!(refused, [bind("bad", "LOGO+XF86Launch1")]);
         let commands = ran(&mut engine);
         // The good shortcut got both binds; the bad one tried the press, with and without
-        // `--no-repeat`, and stopped there.
-        assert_eq!(commands.len(), 4);
+        // `--no-repeat`, then took back whatever the refusal may have installed.
+        assert_eq!(commands.len(), 6);
+        assert!(commands[4].starts_with("unbindsym"));
         assert!(commands[0].starts_with("bindsym --no-repeat"));
         assert!(commands[1].starts_with("bindsym --release"));
     }

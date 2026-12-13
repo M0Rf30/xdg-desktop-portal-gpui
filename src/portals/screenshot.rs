@@ -82,9 +82,9 @@ trait Shell {
     fn pick_color(&self) -> zbus::Result<HashMap<String, OwnedVariant>>;
 }
 
-/// Waits `duration` without blocking the bus executor.
+/// Waits `duration` without blocking the bus executor or spending a thread on it.
 pub(super) async fn sleep(duration: Duration) {
-    unblock(move || std::thread::sleep(duration)).await;
+    async_io::Timer::after(duration).await;
 }
 
 /// Name of niri's GNOME-compatible screenshot service.
@@ -231,10 +231,11 @@ fn file_uri(path: &Path) -> String {
 
 /// The directory the portal keeps its pictures in: the runtime directory's.
 fn picture_dir() -> io::Result<PathBuf> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+    // No fallback to /tmp: another user could pre-create the path or read the pictures there.
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join(crate::APP_ID);
+        .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))?;
+    let dir = runtime.join(crate::APP_ID);
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }

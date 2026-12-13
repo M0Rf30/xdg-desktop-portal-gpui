@@ -639,7 +639,7 @@ impl Chooser {
                 .object_fit(ObjectFit::Contain)
                 .into_any_element();
         }
-        match self.icon_for(&entry.mime) {
+        match self.icon_for(&entry.mime, window, cx) {
             Some(path) => img(path)
                 .size(px(size.min(48.0)))
                 .flex_none()

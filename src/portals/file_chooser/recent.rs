@@ -85,6 +85,12 @@ pub fn file() -> PathBuf {
 
 /// The bookmarks in `text`, as written by GLib or this module. Text that is not XBEL gives none.
 fn parse(text: &str) -> Vec<Bookmark> {
+    try_parse(text).unwrap_or_default()
+}
+
+/// [`parse`], but `None` for text that is not XBEL, so a writer can tell that apart from an
+/// empty list.
+fn try_parse(text: &str) -> Option<Vec<Bookmark>> {
     let Ok(document) = roxmltree::Document::parse_with_options(
         text,
         roxmltree::ParsingOptions {
@@ -92,14 +98,14 @@ fn parse(text: &str) -> Vec<Bookmark> {
             ..Default::default()
         },
     ) else {
-        return Vec::new();
+        return None;
     };
     let root = document.root_element();
     if root.tag_name().name() != "xbel" {
-        return Vec::new();
+        return None;
     }
     let text_of = |node: roxmltree::Node| node.text().unwrap_or_default().trim().to_owned();
-    named(root, "bookmark")
+    Some(named(root, "bookmark")
         .into_iter()
         .filter_map(|node| {
             let href = node.attribute("href")?.to_owned();
@@ -160,7 +166,7 @@ fn parse(text: &str) -> Vec<Bookmark> {
             }
             Some(bookmark)
         })
-        .collect()
+        .collect())
 }
 
 /// The child elements of `node` called `name`, whatever their namespace.
@@ -205,6 +211,9 @@ pub fn read(
     for bookmark in bookmarks {
         if listed == LISTED {
             break;
+        }
+        if tx.is_closed() {
+            return;
         }
         let Some(entry) = entry(&bookmark, want, &db, &home) else {
             continue;
@@ -280,14 +289,22 @@ fn remember_in(
     now: i64,
 ) -> std::io::Result<()> {
     let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut bookmarks = std::fs::read_to_string(file)
-        .map(|text| parse(&text))
-        .unwrap_or_default();
+    // Only a missing file is an empty list: rewriting one that cannot be read or parsed would
+    // wipe the user's history.
+    let mut bookmarks = match std::fs::read_to_string(file) {
+        Ok(text) if text.trim().is_empty() => Vec::new(),
+        Ok(text) => try_parse(&text).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "not an XBEL file")
+        })?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+    };
     let (name, exec) = launcher(app_id);
     let mut changed = false;
     for path in chosen {
         // A folder is not a document, and a name that is no path cannot be a URI.
-        if !path.is_absolute() || path.is_dir() {
+        // Neither is a file that is not there (yet): a save is recorded before it is written.
+        if !path.is_absolute() || !path.is_file() {
             continue;
         }
         let href = paths::uri(path);

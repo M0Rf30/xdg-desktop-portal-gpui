@@ -389,7 +389,14 @@ fn raise(
         return Err("the compositor did not configure the idle inhibit surface".into());
     }
 
-    let buffer = transparent_buffer(&globals.shm, &qh).map_err(|e| fail("no shm buffer", &e))?;
+    let buffer = match transparent_buffer(&globals.shm, &qh) {
+        Ok(buffer) => buffer,
+        Err(e) => {
+            layer.destroy();
+            surface.destroy();
+            return Err(fail("no shm buffer", &e));
+        }
+    };
     surface.attach(Some(&buffer), 0, 0);
     surface.commit();
     let inhibitor = globals.manager.create_inhibitor(&surface, &qh, ());

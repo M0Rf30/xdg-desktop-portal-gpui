@@ -464,6 +464,10 @@ impl Keyboard {
     }
 
     fn emit_key(&mut self, code: u32, pressed: bool, out: &mut Vec<Out>) {
+        // A code xkb cannot address is no key of this keymap.
+        let Some(xkb_code) = code.checked_add(XKB_OFFSET) else {
+            return;
+        };
         self.sync(out);
         out.push(Out::Key { code, pressed });
         if pressed {
@@ -479,7 +483,7 @@ impl Keyboard {
             xkb::KeyDirection::Up
         };
         self.state
-            .update_key(xkb::Keycode::new(code + XKB_OFFSET), direction);
+            .update_key(xkb::Keycode::new(xkb_code), direction);
         self.sync(out);
     }
 
