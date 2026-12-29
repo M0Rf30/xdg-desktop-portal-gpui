@@ -41,7 +41,8 @@ gpui comes from its `main` branch at a pinned `rev` in `Cargo.toml`, since the f
 Upstreaming status:
 
 - Worker thread count (`GPUI_BACKGROUND_THREADS`) and optional notify-rust (feature `system-notifications`) in `gpui_platform_linux`: branches `background-thread-count` and `optional-keyring-notifications` on <https://github.com/M0Rf30/gpui>, to be proposed in a GitHub Discussion first, as gpui's `CONTRIBUTING.md` asks for features.
-- `last_key_press`, and ending the key repeat of a window that closes (`drop_window` in `src/linux/wayland/client.rs`; without it the Enter that confirmed one dialog could confirm the next), are not proposed upstream yet.
+- Ending the key repeat of a window that closes (`drop_window` in `src/linux/wayland/client.rs`; without it the Enter that confirmed one dialog could confirm the next) is proposed in [zed-industries/gpui#1235](https://github.com/zed-industries/gpui/pull/1235).
+- `last_key_press` is not proposed upstream yet.
 - Releasing the GPU context with no window (<https://github.com/zed-industries/gpui/issues/375>) needs no patch: `src/memory.rs` puts gpui in headless mode with the public `App::request_windowing`, which drops the display connection and the context once the last dialog is gone, and trims the heap.
 
 The release profile builds for size (`opt-level = "z"`, fat LTO, one codegen unit, `panic = "abort"`, stripped): the dialogs draw on the GPU, so it costs nothing visible, and a dialog maps as fast as with `"s"` because the smaller binary pages in faster. 31 MB with thin LTO and `-O3`, 21.4 MB with `"s"`, 19.6 MB like this.
