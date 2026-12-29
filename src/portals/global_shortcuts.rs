@@ -94,17 +94,17 @@ impl Shortcut {
         }
     }
 
-    /// The shortcut as the interface lists it: `trigger_description` is there only while the
-    /// shortcut is bound, so an application can tell.
-    fn listed(&self) -> Listed {
+    /// The shortcut as the interface lists it, or `None` while it is not bound. The spec has
+    /// only bound shortcuts in the results, each with its `trigger_description`; clients such
+    /// as ashpd fail to read the whole list when one lacks it.
+    fn listed(&self) -> Option<Listed> {
+        let trigger = self.trigger.as_ref().filter(|_| self.bound)?;
         let text =
             |s: &str| -> OwnedVariant { Variant::from(s.to_owned()).try_into().expect("a string") };
         let mut properties = Dict::new();
         properties.insert("description".into(), text(&self.description));
-        if let (true, Some(trigger)) = (self.bound, &self.trigger) {
-            properties.insert("trigger_description".into(), text(&trigger.label()));
-        }
-        (self.id.clone(), properties)
+        properties.insert("trigger_description".into(), text(&trigger.label()));
+        Some((self.id.clone(), properties))
     }
 }
 
@@ -239,7 +239,10 @@ impl Shared {
             return;
         };
         let Some(listed) = self.with_session(handle, |s| {
-            s.shortcuts.iter().map(Shortcut::listed).collect::<Vec<_>>()
+            s.shortcuts
+                .iter()
+                .filter_map(Shortcut::listed)
+                .collect::<Vec<_>>()
         }) else {
             return;
         };
@@ -438,8 +441,9 @@ fn requested(shortcuts: Vec<Listed>) -> Vec<Requested> {
         .collect()
 }
 
+/// The results of `BindShortcuts` and `ListShortcuts`: the bound ones of `shortcuts`.
 fn listing(shortcuts: &[Shortcut]) -> Results {
-    let listed: Vec<Listed> = shortcuts.iter().map(Shortcut::listed).collect();
+    let listed: Vec<Listed> = shortcuts.iter().filter_map(Shortcut::listed).collect();
     let mut results = Results::new();
     results.insert(
         "shortcuts".into(),
@@ -664,8 +668,7 @@ impl Portal {
                 return request::failed();
             };
             if bound_once {
-                let active: Vec<Shortcut> = shortcuts.into_iter().filter(|s| s.bound).collect();
-                return (request::SUCCESS, listing(&active));
+                return (request::SUCCESS, listing(&shortcuts));
             }
             let shared = self.shared.clone();
             let saved = unblock(move || shared.store.app(&app_id)).await;
@@ -1251,22 +1254,33 @@ mod tests {
         }
     }
 
+    /// ashpd reads `trigger_description` as a required string, so one entry without it would
+    /// cost the application every shortcut.
     #[test]
-    fn a_shortcut_describes_its_key_only_while_bound() {
-        let mut shortcut =
-            Shortcut::new("toggle", "Toggle the player", Some(trigger("CTRL+SHIFT+p")));
-        let unbound = shortcut.listed();
-        assert_eq!(unbound.0, "toggle");
+    fn results_leave_out_the_shortcuts_that_are_not_bound() {
+        let mut bound = Shortcut::new("toggle", "Toggle the player", Some(trigger("CTRL+SHIFT+p")));
+        bound.bound = true;
+        let mut refused = Shortcut::new("focus", "Focus", Some(trigger("LOGO+space")));
+        refused.refused = true;
+        let unassigned = Shortcut::new("mute", "Mute", None);
+
+        let results = listing(&[refused.clone(), bound, unassigned.clone()]);
+        let listed = Vec::<Listed>::try_from(results["shortcuts"].try_clone().unwrap()).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].0, "toggle");
         assert_eq!(
-            property(&unbound, "description").as_deref(),
+            property(&listed[0], "description").as_deref(),
             Some("Toggle the player")
         );
-        assert_eq!(property(&unbound, "trigger_description"), None);
-        shortcut.bound = true;
         assert_eq!(
-            property(&shortcut.listed(), "trigger_description").as_deref(),
+            property(&listed[0], "trigger_description").as_deref(),
             Some("Ctrl+Shift+P")
         );
+
+        // Nothing bound is an empty list, not a missing one.
+        let none = listing(&[refused, unassigned]);
+        let none = Vec::<Listed>::try_from(none["shortcuts"].try_clone().unwrap()).unwrap();
+        assert!(none.is_empty());
     }
 
     #[test]
