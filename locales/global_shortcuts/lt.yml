@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Paspauskite klavišus…"
   clash: "Tie patys klavišai kaip „%{other}“"
   needs_modifier: "Prie šio klavišo pridėkite Ctrl, Alt arba Super"
-  missing_include: "niri dar neįkelia trumpinių failo, todėl šie klavišai neveiks. Pridėkite šią eilutę niri konfigūracijos pabaigoje:"
+  missing_include: "niri dar neįkelia trumpinių failo, todėl šie klavišai neveiks. Pridėkite šią eilutę niri konfigūracijos pradžioje, prieš savo trumpinius:"
   unusual_path: "%{compositor} negali būti nurodyta paleisti %{path}, nes jo pavadinime yra tarpų ar specialiųjų simbolių, todėl šie klavišai neveiks. Įdiekite portalą kelyje, sudarytame tik iš raidžių, skaitmenų ir . _ - / ."
   copy: "Kopijuoti"
   copied: "Nukopijuota"

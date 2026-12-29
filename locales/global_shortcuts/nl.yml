@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Druk op de toetsen…"
   clash: "Dezelfde toetsen als “%{other}”"
   needs_modifier: "Voeg Ctrl, Alt of Super toe aan deze toets"
-  missing_include: "niri laadt het sneltoetsenbestand nog niet, dus deze toetsen werken niet. Voeg deze regel toe aan het einde van je niri-configuratie:"
+  missing_include: "niri laadt het sneltoetsenbestand nog niet, dus deze toetsen werken niet. Voeg deze regel toe bovenaan je niri-configuratie, vóór je eigen sneltoetsen:"
   unusual_path: "%{compositor} kan niet worden opgedragen %{path} uit te voeren, omdat de naam spaties of speciale tekens bevat, dus deze toetsen werken niet. Installeer de portal in een pad dat alleen uit letters, cijfers en . _ - / bestaat."
   copy: "Kopiëren"
   copied: "Gekopieerd"

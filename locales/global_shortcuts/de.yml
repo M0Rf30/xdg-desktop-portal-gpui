@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Tasten drücken …"
   clash: "Gleiche Tasten wie „%{other}“"
   needs_modifier: "Strg, Alt oder Super zu dieser Taste hinzufügen"
-  missing_include: "niri lädt die Datei mit den Tastenkürzeln noch nicht, daher funktionieren diese Tasten nicht. Fügen Sie diese Zeile am Ende Ihrer niri-Konfiguration hinzu:"
+  missing_include: "niri lädt die Datei mit den Tastenkürzeln noch nicht, daher funktionieren diese Tasten nicht. Fügen Sie diese Zeile am Anfang Ihrer niri-Konfiguration hinzu, vor Ihren eigenen Tastenbelegungen:"
   unusual_path: "%{compositor} kann nicht angewiesen werden, %{path} auszuführen, da der Name Leerzeichen oder Sonderzeichen enthält. Daher funktionieren diese Tasten nicht. Installieren Sie das Portal in einem Pfad, der nur aus Buchstaben, Ziffern und . _ - / besteht."
   copy: "Kopieren"
   copied: "Kopiert"

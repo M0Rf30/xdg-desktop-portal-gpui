@@ -27,6 +27,7 @@ use crate::{
     bridge::unblock,
     dialog::{self, Cancel, Confirm, Reply},
     input::{self, InputState, TextChanged},
+    portals::file_chooser::places::parse_user_dirs,
     theme::Theme,
     widgets::{self, Kind, Mirrored},
 };
@@ -83,6 +84,33 @@ fn file_stem(title: &str) -> String {
     } else {
         cleaned.into()
     }
+}
+
+/// The name the dialog proposes for the output file. Only a name is taken from the app, and
+/// it is never hidden and always carries the format's extension, so that an app cannot
+/// prefill a file a shell or the session would run.
+fn output_name(
+    path: Option<&Path>,
+    basename: Option<&str>,
+    title: &str,
+    format: FileFormat,
+) -> String {
+    let wanted = path
+        .and_then(Path::file_name)
+        .or_else(|| basename.and_then(|b| Path::new(b).file_name()))
+        .map(|n| n.to_string_lossy());
+    with_extension(&file_stem(wanted.as_deref().unwrap_or(title)), format)
+}
+
+/// The user's documents folder as `user-dirs.dirs` names it, else `~/Documents`, else home.
+fn documents_dir(user_dirs: &str, home: &Path) -> PathBuf {
+    parse_user_dirs(user_dirs, home)
+        .into_iter()
+        .find_map(|(key, path)| (key == "DOCUMENTS").then_some(path))
+        .into_iter()
+        .chain([home.join("Documents")])
+        .find(|d| d.is_dir())
+        .unwrap_or_else(|| home.to_path_buf())
 }
 
 /// `~/…` and relative names made absolute against the user's folder.
@@ -210,27 +238,25 @@ impl PrintDialog {
             .or(file_formats.first().copied())
             .unwrap_or(FileFormat::Pdf);
 
-        // Only a file name is taken from the app, never a folder: the file lands in the
-        // user's own documents folder unless they say otherwise.
+        // Never a folder from the app: the file lands in the user's own documents folder
+        // unless they say otherwise.
         let path_text = {
-            let dir = Some(home.join("Documents"))
-                .filter(|d| d.is_dir())
-                .unwrap_or_else(|| home.clone());
-            let name = initial
-                .file_path
-                .as_deref()
-                .and_then(Path::file_name)
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| {
-                    let stem = initial
-                        .basename
-                        .as_deref()
-                        .and_then(|b| Path::new(b).file_name())
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| file_stem(&title));
-                    format!("{stem}.{}", format.extension())
-                });
-            dir.join(name).to_string_lossy().into_owned()
+            let config = std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| home.join(".config"));
+            let user_dirs =
+                std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
+            let name = output_name(
+                initial.file_path.as_deref(),
+                initial.basename.as_deref(),
+                &title,
+                format,
+            );
+            documents_dir(&user_dirs, &home)
+                .join(name)
+                .to_string_lossy()
+                .into_owned()
         };
         let ranges_text = initial
             .ranges
@@ -359,7 +385,7 @@ impl PrintDialog {
         let (list, default) = self.media_source();
         self.paper
             .as_ref()
-            .and_then(|hint| list.iter().position(|m| hint.matches(m)))
+            .and_then(|hint| hint.position(list))
             .unwrap_or(default)
             .min(list.len().saturating_sub(1))
     }
@@ -1212,6 +1238,32 @@ mod tests {
         assert_eq!(with_extension("/tmp/", FileFormat::Pdf), "/tmp/");
         assert_eq!(file_stem(" My/Doc. "), "My-Doc");
         assert_eq!(file_stem("..."), "document");
+    }
+
+    #[test]
+    fn an_apps_output_name_is_visible_and_has_the_formats_extension() {
+        let name = |path: &str| output_name(Some(Path::new(path)), None, "t", FileFormat::Pdf);
+        assert_eq!(name("/x/.zshenv"), "zshenv.pdf");
+        assert_eq!(name("/x/..bashrc"), "bashrc.pdf");
+        assert_eq!(name("/x/report.ps"), "report.pdf");
+        assert_eq!(
+            output_name(None, Some(".profile"), "t", FileFormat::Ps),
+            "profile.ps"
+        );
+        assert_eq!(
+            output_name(None, None, "My/Doc", FileFormat::Svg),
+            "My-Doc.svg"
+        );
+    }
+
+    #[test]
+    fn the_output_goes_to_the_users_documents_folder() {
+        let home = std::env::temp_dir().join(format!("xdpg-docs-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("Dokumente")).unwrap();
+        let dirs = "XDG_DOCUMENTS_DIR=\"$HOME/Dokumente\"\n";
+        assert_eq!(documents_dir(dirs, &home), home.join("Dokumente"));
+        assert_eq!(documents_dir("", &home), home);
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

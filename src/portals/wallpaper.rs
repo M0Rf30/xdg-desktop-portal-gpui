@@ -26,8 +26,8 @@ use std::{
 };
 
 use gpui::{
-    Context, FocusHandle, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render,
-    StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px,
+    Context, FocusHandle, ImageSource, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+    Render, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px,
 };
 use rust_i18n::t;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant};
@@ -738,6 +738,12 @@ impl Preview {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // gpui keeps decoded pictures by path for good, and the app may overwrite the file
+        // and ask again.
+        cx.on_release(|this: &mut Self, cx| {
+            ImageSource::from(this.image.clone()).remove_asset(cx);
+        })
+        .detach();
         Self {
             focus,
             image,

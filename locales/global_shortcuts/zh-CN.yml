@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "请按下按键…"
   clash: "与“%{other}”的按键相同"
   needs_modifier: "请在此按键上添加 Ctrl、Alt 或 Super"
-  missing_include: "niri 尚未加载快捷键文件，因此这些按键不会生效。请在 niri 配置文件末尾添加以下行："
+  missing_include: "niri 尚未加载快捷键文件，因此这些按键不会生效。请在 niri 配置文件开头、您自己的按键绑定之前添加以下行："
   unusual_path: "无法让 %{compositor} 运行 %{path}，因为其名称包含空格或特殊字符，所以这些按键不会生效。请将门户安装到仅由字母、数字和 . _ - / 组成的路径中。"
   copy: "复制"
   copied: "已复制"

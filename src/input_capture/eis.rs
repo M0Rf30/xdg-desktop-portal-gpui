@@ -24,7 +24,8 @@
 //! # Following the session
 //!
 //! The thread ends, and so disconnects the client, when the [`Server`] is dropped, which is
-//! what closing the session does. When the compositor changes the keymap the keyboard is
+//! what closing the session does. A client that goes first is reported to whoever started
+//! the server, which ends the capture under way. When the compositor changes the keymap the keyboard is
 //! made again with the new one, as libei clients expect.
 
 use std::{
@@ -243,6 +244,8 @@ struct Thread {
     stop: LoopSignal,
     /// Cleared when the client is gone, for the [`Feed`]s.
     alive: Arc<AtomicBool>,
+    /// Called if the client goes of its own accord.
+    lost: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl Thread {
@@ -478,6 +481,8 @@ impl Thread {
 
     /// The session is over: the client is told.
     fn quit(&mut self) {
+        // Ending it from this side loses nothing.
+        self.lost = None;
         self.end();
         if let Some(client) = &self.client {
             client
@@ -491,6 +496,10 @@ impl Thread {
     fn finish(&mut self) -> PostAction {
         self.client = None;
         self.alive.store(false, Ordering::Release);
+        // After `alive` is cleared, which whoever is told looks at.
+        if let Some(lost) = self.lost.take() {
+            lost();
+        }
         self.stop.stop();
         PostAction::Remove
     }
@@ -552,8 +561,13 @@ pub struct Server {
 
 impl Server {
     /// Starts serving one client. The returned descriptor is the client's end of the
-    /// connection, to hand to the app.
-    pub fn start(config: Config, keymap: Option<Arc<Keymap>>) -> io::Result<(Self, OwnedFd)> {
+    /// connection, to hand to the app. `lost` is called, on the server's thread, if the
+    /// client disconnects or fails; not when the [`Server`] is dropped.
+    pub fn start(
+        config: Config,
+        keymap: Option<Arc<Keymap>>,
+        lost: impl FnOnce() + Send + 'static,
+    ) -> io::Result<(Self, OwnedFd)> {
         let (server_end, client_end) = UnixStream::pair()?;
         let (messages, channel) = channel::channel();
         let (ready_tx, ready_rx) = mpsc::channel();
@@ -562,7 +576,8 @@ impl Server {
             .name("eis-capture".into())
             .spawn({
                 let alive = alive.clone();
-                move || serve(config, keymap, server_end, channel, &ready_tx, alive)
+                let lost = Box::new(lost);
+                move || serve(config, keymap, server_end, channel, &ready_tx, alive, lost)
             })?;
         match ready_rx.recv() {
             Ok(Ok(())) => Ok((
@@ -601,6 +616,7 @@ fn serve(
     messages: Channel<Message>,
     ready: &mpsc::Sender<io::Result<()>>,
     alive: Arc<AtomicBool>,
+    lost: Box<dyn FnOnce() + Send>,
 ) {
     let mut event_loop = match EventLoop::<Thread>::try_new() {
         Ok(event_loop) => event_loop,
@@ -618,6 +634,7 @@ fn serve(
         held_buttons: BTreeSet::new(),
         stop: event_loop.get_signal(),
         alive,
+        lost: Some(lost),
     };
     let handle = event_loop.handle();
     let inserted = eis::Context::new(socket)
@@ -769,7 +786,10 @@ mod tests {
         event::{DeviceCapability as Cap, EiEvent},
     };
 
-    use super::{testing::Client, *};
+    use super::{
+        testing::{Client, WAIT},
+        *,
+    };
 
     /// A keymap file with `text` in it; the server never parses it.
     fn keymap(text: &str) -> Arc<Keymap> {
@@ -789,7 +809,7 @@ mod tests {
     }
 
     fn start(config: Config, keymap: Option<Arc<Keymap>>) -> (Server, Client) {
-        let (server, fd) = Server::start(config, keymap).expect("the server starts");
+        let (server, fd) = Server::start(config, keymap, || {}).expect("the server starts");
         let client = Client::receiver(fd);
         (server, client)
     }
@@ -1118,7 +1138,8 @@ mod tests {
 
     #[test]
     fn a_sender_context_is_refused() {
-        let (_server, fd) = Server::start(all_granted(), Some(keymap("xkb"))).expect("it starts");
+        let (_server, fd) =
+            Server::start(all_granted(), Some(keymap("xkb")), || {}).expect("it starts");
         let client = Client::connect(fd, ei::handshake::ContextType::Sender);
         loop {
             if let EiEvent::Disconnected(d) = client.next() {
@@ -1126,6 +1147,33 @@ mod tests {
                 break;
             }
         }
+    }
+
+    #[test]
+    fn a_client_that_goes_is_reported_and_closing_the_server_is_not() {
+        let watched = || {
+            let (told, lost) = mpsc::channel();
+            let (server, fd) = Server::start(all_granted(), None, move || {
+                let _ = told.send(());
+            })
+            .expect("it starts");
+            let socket = UnixStream::from(fd.try_clone().expect("a duplicate"));
+            let client = Client::receiver(fd);
+            // The seat is there once the server has taken the client in.
+            assert!(matches!(client.next(), EiEvent::SeatAdded(_)));
+            (server, socket, client, lost)
+        };
+
+        let (server, socket, _client, lost) = watched();
+        socket
+            .shutdown(std::net::Shutdown::Both)
+            .expect("the connection is shut down");
+        lost.recv_timeout(WAIT).expect("the loss is reported");
+        assert!(!server.feed().alive());
+
+        let (server, _socket, _client, lost) = watched();
+        drop(server);
+        assert!(lost.recv_timeout(WAIT).is_err(), "closing is not a loss");
     }
 
     #[test]

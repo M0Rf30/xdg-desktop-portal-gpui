@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Trykk på tastene …"
   clash: "Samme taster som «%{other}»"
   needs_modifier: "Legg til Ctrl, Alt eller Super til denne tasten"
-  missing_include: "niri laster ikke snarveisfilen ennå, så disse tastene vil ikke fungere. Legg til denne linjen på slutten av niri-oppsettet ditt:"
+  missing_include: "niri laster ikke snarveisfilen ennå, så disse tastene vil ikke fungere. Legg til denne linjen øverst i niri-oppsettet ditt, før dine egne snarveier:"
   unusual_path: "%{compositor} kan ikke be om å kjøre %{path}, fordi navnet inneholder mellomrom eller spesialtegn, så disse tastene vil ikke fungere. Installer portalen i en sti som bare består av bokstaver, sifre og . _ - / ."
   copy: "Kopier"
   copied: "Kopiert"

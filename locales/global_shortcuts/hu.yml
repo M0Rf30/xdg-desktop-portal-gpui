@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Nyomja meg a billentyűket…"
   clash: "Ugyanaz a billentyű, mint ennél: „%{other}”"
   needs_modifier: "Adjon Ctrl, Alt vagy Szuper billentyűt ehhez a billentyűhöz"
-  missing_include: "A niri még nem tölti be a gyorsbillentyű-fájlt, ezért ezek a billentyűk nem fognak működni. Adja hozzá ezt a sort a niri konfigurációjának végéhez:"
+  missing_include: "A niri még nem tölti be a gyorsbillentyű-fájlt, ezért ezek a billentyűk nem fognak működni. Adja hozzá ezt a sort a niri konfigurációjának elejéhez, a saját gyorsbillentyűi elé:"
   unusual_path: "A(z) %{compositor} nem tudja futtatni ezt: %{path}, mert az elérési út szóközt vagy speciális karaktert tartalmaz, ezért ezek a billentyűk nem fognak működni. Telepítse a portált olyan elérési útra, amely csak betűkből, számjegyekből és a . _ - / karakterekből áll."
   copy: "Másolás"
   copied: "Másolva"

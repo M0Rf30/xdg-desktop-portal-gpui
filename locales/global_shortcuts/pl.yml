@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Naciśnij klawisze…"
   clash: "Te same klawisze co „%{other}”"
   needs_modifier: "Dodaj Ctrl, Alt lub Super do tego klawisza"
-  missing_include: "niri nie wczytuje jeszcze pliku skrótów, więc te klawisze nie będą działać. Dodaj tę linię na końcu konfiguracji niri:"
+  missing_include: "niri nie wczytuje jeszcze pliku skrótów, więc te klawisze nie będą działać. Dodaj tę linię na początku konfiguracji niri, przed własnymi skrótami:"
   unusual_path: "%{compositor} nie może uruchomić %{path}, ponieważ ścieżka zawiera spacje lub znaki specjalne, więc te klawisze nie będą działać. Zainstaluj portal w ścieżce składającej się wyłącznie z liter, cyfr oraz znaków . _ - /."
   copy: "Kopiuj"
   copied: "Skopiowano"

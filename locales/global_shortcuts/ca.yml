@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Premeu les tecles…"
   clash: "Les mateixes tecles que «%{other}»"
   needs_modifier: "Afegiu Ctrl, Alt o Súper a aquesta tecla"
-  missing_include: "El niri encara no carrega el fitxer de dreceres, de manera que aquestes tecles no funcionaran. Afegiu aquesta línia al final de la configuració del niri:"
+  missing_include: "El niri encara no carrega el fitxer de dreceres, de manera que aquestes tecles no funcionaran. Afegiu aquesta línia al principi de la configuració del niri, abans de les vostres dreceres:"
   unusual_path: "No es pot indicar a %{compositor} que executi %{path}, perquè el nom té espais o caràcters especials, de manera que aquestes tecles no funcionaran. Instal·leu el portal en un camí format només per lletres, dígits i . _ - /"
   copy: "Copia"
   copied: "Copiat"

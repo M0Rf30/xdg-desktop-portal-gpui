@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Tryck på tangenterna…"
   clash: "Samma tangenter som ”%{other}”"
   needs_modifier: "Lägg till Ctrl, Alt eller Super till den här tangenten"
-  missing_include: "niri läser inte in kortkommandofilen ännu, så de här tangenterna fungerar inte. Lägg till den här raden i slutet av din niri-konfiguration:"
+  missing_include: "niri läser inte in kortkommandofilen ännu, så de här tangenterna fungerar inte. Lägg till den här raden överst i din niri-konfiguration, före dina egna kortkommandon:"
   unusual_path: "%{compositor} kan inte be om att köra %{path}, eftersom namnet innehåller mellanslag eller specialtecken, så de här tangenterna fungerar inte. Installera portalen i en sökväg som bara består av bokstäver, siffror och . _ - / ."
   copy: "Kopiera"
   copied: "Kopierat"

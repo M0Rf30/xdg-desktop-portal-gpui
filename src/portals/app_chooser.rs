@@ -81,7 +81,7 @@ impl Portal {
     ) -> (u32, Results) {
         let last_choice = string(&options, "last_choice");
         let content_type = string(&options, "content_type");
-        let target = string(&options, "filename").or_else(|| string(&options, "uri"));
+        let file_name = file_name(string(&options, "filename"), string(&options, "uri"));
         let activation_token = string(&options, "activation_token");
 
         let (tx, rx) = mpsc::unbounded();
@@ -104,7 +104,7 @@ impl Portal {
             let spec = Spec {
                 apps,
                 last_choice,
-                target,
+                file_name,
                 description,
                 requester,
                 can_remember: content_type.is_some(),
@@ -171,11 +171,25 @@ impl Portal {
 
 // The dialog
 
+/// The name of the file being opened: `filename` as it is (a plain name, `%` and all), else
+/// the decoded last segment of `uri`.
+fn file_name(filename: Option<String>, uri: Option<String>) -> Option<String> {
+    filename.or_else(|| {
+        let uri = uri?;
+        let name = uri.rsplit('/').find(|s| !s.is_empty()).unwrap_or(&uri);
+        Some(
+            percent_encoding::percent_decode_str(name)
+                .decode_utf8_lossy()
+                .into_owned(),
+        )
+    })
+}
+
 struct Spec {
     apps: Vec<AppInfo>,
     last_choice: Option<String>,
-    /// File name or URI being opened.
-    target: Option<String>,
+    /// Name of the file being opened.
+    file_name: Option<String>,
     /// Content type, described.
     description: Option<String>,
     /// Name of the app asking.
@@ -195,7 +209,7 @@ struct Chooser {
     search: Entity<InputState>,
     apps: Vec<AppInfo>,
     selected: Option<String>,
-    target: Option<String>,
+    file_name: Option<String>,
     description: Option<String>,
     requester: Option<String>,
     can_remember: bool,
@@ -243,7 +257,7 @@ impl Chooser {
             search,
             apps: spec.apps,
             selected,
-            target: spec.target,
+            file_name: spec.file_name,
             description: spec.description,
             requester: spec.requester,
             can_remember: spec.can_remember,
@@ -316,14 +330,10 @@ impl Chooser {
     }
 
     fn title(&self) -> SharedString {
-        match &self.target {
-            Some(target) => {
-                let name = target.rsplit('/').find(|s| !s.is_empty()).unwrap_or(target);
-                let name = percent_encoding::percent_decode_str(name).decode_utf8_lossy();
-                t!("app_chooser.title_file", name = name)
-                    .into_owned()
-                    .into()
-            }
+        match &self.file_name {
+            Some(name) => t!("app_chooser.title_file", name = name)
+                .into_owned()
+                .into(),
             None => t!("app_chooser.title").into_owned().into(),
         }
     }
@@ -490,6 +500,22 @@ impl Render for Chooser {
 #[cfg(test)]
 mod tests {
     use rust_i18n::t;
+
+    use super::file_name;
+
+    #[test]
+    fn only_a_uri_is_percent_decoded() {
+        let some = |s: &str| Some(s.to_owned());
+        assert_eq!(
+            file_name(some("report%20final.pdf"), some("file:///tmp/other")),
+            some("report%20final.pdf")
+        );
+        assert_eq!(
+            file_name(None, some("file:///tmp/report%20final.pdf")),
+            some("report final.pdf")
+        );
+        assert_eq!(file_name(None, None), None);
+    }
 
     #[test]
     fn catalogs_merge_per_module_files_and_fall_back_to_english() {

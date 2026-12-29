@@ -28,9 +28,9 @@ use std::{
 use futures::future::select_all;
 
 use gpui::{
-    Context, FocusHandle, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Styled, StyledImage,
-    Window, div, img, px, rgba,
+    Context, FocusHandle, ImageSource, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Styled,
+    StyledImage, Window, div, img, px, rgba,
 };
 
 use crate::{
@@ -154,6 +154,10 @@ impl Overlay {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // gpui caches the decoded picture by path for the life of the process unless told
+        // otherwise. Released with the window, however the overlay ended.
+        cx.on_release(|this, cx| ImageSource::from(this.picture.clone()).remove_asset(cx))
+            .detach();
         Self {
             focus,
             picture,

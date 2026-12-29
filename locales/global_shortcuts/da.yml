@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Tryk på tasterne …"
   clash: "Samme taster som »%{other}«"
   needs_modifier: "Tilføj Ctrl, Alt eller Super til denne tast"
-  missing_include: "niri indlæser endnu ikke genvejsfilen, så disse taster virker ikke. Tilføj denne linje til slutningen af din niri-konfiguration:"
+  missing_include: "niri indlæser endnu ikke genvejsfilen, så disse taster virker ikke. Tilføj denne linje øverst i din niri-konfiguration, før dine egne genveje:"
   unusual_path: "%{compositor} kan ikke bede om at køre %{path}, fordi navnet indeholder mellemrum eller specialtegn, så disse taster virker ikke. Installer portalen i en sti, der kun består af bogstaver, cifre og . _ - / ."
   copy: "Kopiér"
   copied: "Kopieret"

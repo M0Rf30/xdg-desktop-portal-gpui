@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Quichatz las tòcas…"
   clash: "Las meteissas tòcas que « %{other} »"
   needs_modifier: "Apondètz Ctrl, Alt o Super a aquesta tòca"
-  missing_include: "niri carga pas encara lo fichièr dels acorchis, doncas aquelas tòcas fonccionaràn pas. Apondètz aquesta linha a la fin de vòstra configuracion de niri :"
+  missing_include: "niri carga pas encara lo fichièr dels acorchis, doncas aquelas tòcas fonccionaràn pas. Apondètz aquesta linha al començament de vòstra configuracion de niri, abans vòstres pròpris acorchis :"
   unusual_path: "Es impossible de dire a %{compositor} d’executar %{path}, perque son nom conten d’espacis o de caractèrs especials, doncas aquelas tòcas fonccionaràn pas. Installatz lo portal dins un camin compausat unicament de letras, de xifras e de . _ - /"
   copy: "Copiar"
   copied: "Copiat"

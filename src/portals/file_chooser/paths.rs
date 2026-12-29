@@ -3,15 +3,16 @@
 
 use std::{
     collections::HashSet,
-    ffi::OsStr,
-    os::unix::ffi::OsStrExt,
+    ffi::{OsStr, OsString},
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Component, Path, PathBuf},
 };
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_encode};
 
-/// What stays as it is in a URI path: the unreserved characters, `/`, and the sub-delimiters
-/// plus `:` and `@` that RFC 3986 allows in a path segment (GLib leaves the same ones).
+/// What stays as it is in a URI path, exactly as GLib's `g_filename_to_uri` leaves it, so
+/// that thumbnails and recent files are found under the same URI: the unreserved characters,
+/// `/`, `:`, `@` and the sub-delimiters except `;`.
 const PATH: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'.')
@@ -27,7 +28,6 @@ const PATH: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'*')
     .remove(b'+')
     .remove(b',')
-    .remove(b';')
     .remove(b'=')
     .remove(b':')
     .remove(b'@');
@@ -76,28 +76,29 @@ pub fn resolve(base: &Path, text: &str, home: &Path) -> PathBuf {
 }
 
 /// A file name from the frontend reduced to one safe component: directories are dropped,
-/// and a name that is nothing (empty, `.`, `..`) becomes `fallback`.
-pub fn file_name(raw: &[u8], fallback: &str) -> String {
+/// and a name that is nothing (empty, `.`, `..`) becomes `fallback`. The bytes are kept as
+/// they are: a name need not be UTF-8.
+pub fn file_name(raw: &[u8], fallback: &str) -> OsString {
     let raw = raw.strip_suffix(&[0]).unwrap_or(raw);
-    let last = String::from_utf8_lossy(raw)
-        .rsplit('/')
+    let last = raw
+        .rsplit(|&byte| byte == b'/')
         .find(|part| !part.is_empty())
-        .unwrap_or_default()
-        .to_owned();
-    if matches!(last.as_str(), "" | "." | "..") {
-        fallback.to_owned()
+        .unwrap_or_default();
+    if matches!(last, b"" | b"." | b"..") {
+        fallback.into()
     } else {
-        last
+        OsStr::from_bytes(last).to_owned()
     }
 }
 
 /// Splits a name into the part kept in front of a counter and the extension: `a.txt` into
 /// `a` and `.txt`, `a.tar.gz` into `a` and `.tar.gz`, `.bashrc` and `README` whole.
-fn split_extension(name: &str) -> (&str, &str) {
-    let Some(dot) = name.rfind('.').filter(|&i| i > 0) else {
-        return (name, "");
+fn split_extension(name: &[u8]) -> (&[u8], &[u8]) {
+    let dot = name.iter().rposition(|&byte| byte == b'.');
+    let Some(dot) = dot.filter(|&i| i > 0) else {
+        return (name, b"");
     };
-    let dot = match name[..dot].strip_suffix(".tar") {
+    let dot = match name[..dot].strip_suffix(b".tar") {
         Some(stem) if !stem.is_empty() => stem.len(),
         _ => dot,
     };
@@ -106,30 +107,32 @@ fn split_extension(name: &str) -> (&str, &str) {
 
 /// The name for a file when `taken` says which ones are in the way: the name itself if it is
 /// free, else `name (1).ext`, `name (2).ext`, …
-pub fn unique_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+pub fn unique_name(name: &OsStr, taken: impl Fn(&OsStr) -> bool) -> OsString {
     if !taken(name) {
         return name.to_owned();
     }
-    let (stem, extension) = split_extension(name);
+    let (stem, extension) = split_extension(name.as_bytes());
     (1..)
-        .map(|n| format!("{stem} ({n}){extension}"))
+        .map(|n| OsString::from_vec([stem, format!(" ({n})").as_bytes(), extension].concat()))
         .find(|candidate| !taken(candidate))
         .expect("a counter that never ends")
 }
 
-/// Names for `wanted` in one folder, in order. A name is changed when `avoid_existing` and a
-/// file of that name exists (`exists`), or when an earlier name of the list got it.
+/// Names for `wanted` in one folder, in order. A name is changed when an earlier name of the
+/// list got it, or when a file of that name exists (`exists`) and `avoid_existing`. A name
+/// with a counter never takes an existing file: nobody was asked about replacing that one.
 pub fn assign_names(
-    wanted: &[String],
+    wanted: &[OsString],
     avoid_existing: bool,
-    exists: impl Fn(&str) -> bool,
-) -> Vec<String> {
-    let mut used: HashSet<String> = HashSet::new();
+    exists: impl Fn(&OsStr) -> bool,
+) -> Vec<OsString> {
+    let mut used: HashSet<OsString> = HashSet::new();
     wanted
         .iter()
         .map(|name| {
             let name = unique_name(name, |candidate| {
-                used.contains(candidate) || (avoid_existing && exists(candidate))
+                used.contains(candidate)
+                    || ((avoid_existing || candidate != name.as_os_str()) && exists(candidate))
             });
             used.insert(name.clone());
             name
@@ -224,7 +227,7 @@ mod tests {
         );
         assert_eq!(
             uri(Path::new("/a/b-c_d.e~f/(g)+h,i;j=k:l@m")),
-            "file:///a/b-c_d.e~f/(g)+h,i;j=k:l@m"
+            "file:///a/b-c_d.e~f/(g)+h,i%3Bj=k:l@m"
         );
         assert_eq!(uri(Path::new("/")), "file:///");
         let raw = Path::new(OsStr::from_bytes(b"/tmp/\xff\xfe"));
@@ -259,46 +262,61 @@ mod tests {
 
     #[test]
     fn requested_names_lose_directories() {
-        assert_eq!(file_name(b"report.pdf\0", "file"), "report.pdf");
-        assert_eq!(file_name(b"../../etc/passwd", "file"), "passwd");
-        assert_eq!(file_name(b"dir/\0", "file"), "dir");
-        assert_eq!(file_name(b"..\0", "file"), "file");
-        assert_eq!(file_name(b"\0", "file"), "file");
+        let name = |raw: &[u8]| file_name(raw, "file").into_vec();
+        assert_eq!(name(b"report.pdf\0"), b"report.pdf");
+        assert_eq!(name(b"../../etc/passwd"), b"passwd");
+        assert_eq!(name(b"dir/\0"), b"dir");
+        assert_eq!(name(b"..\0"), b"file");
+        assert_eq!(name(b"\0"), b"file");
+        assert_eq!(name(b"d/caf\xe9.jpg\0"), b"caf\xe9.jpg");
     }
 
     #[test]
     fn counters_go_before_the_extension() {
-        let none = |_: &str| false;
-        assert_eq!(unique_name("a.txt", none), "a.txt");
-        let taken = |n: &str| ["a.txt", "a (1).txt"].contains(&n);
-        assert_eq!(unique_name("a.txt", taken), "a (2).txt");
-        let taken = |n: &str| ["x.tar.gz"].contains(&n);
-        assert_eq!(unique_name("x.tar.gz", taken), "x (1).tar.gz");
-        let taken = |n: &str| ["README", ".bashrc"].contains(&n);
-        assert_eq!(unique_name("README", taken), "README (1)");
-        assert_eq!(unique_name(".bashrc", taken), ".bashrc (1)");
-        let taken = |n: &str| n == "my.report.v2.txt";
+        let unique = |name: &str, taken: &[&str]| {
+            unique_name(OsStr::new(name), |n| {
+                taken.iter().any(|t| n == OsStr::new(t))
+            })
+        };
+        assert_eq!(unique("a.txt", &[]), *"a.txt");
+        assert_eq!(unique("a.txt", &["a.txt", "a (1).txt"]), *"a (2).txt");
+        assert_eq!(unique("x.tar.gz", &["x.tar.gz"]), *"x (1).tar.gz");
+        assert_eq!(unique("README", &["README"]), *"README (1)");
+        assert_eq!(unique(".bashrc", &[".bashrc"]), *".bashrc (1)");
         assert_eq!(
-            unique_name("my.report.v2.txt", taken),
-            "my.report.v2 (1).txt"
+            unique("my.report.v2.txt", &["my.report.v2.txt"]),
+            *"my.report.v2 (1).txt"
+        );
+        let raw = OsStr::from_bytes(b"caf\xe9.jpg");
+        assert_eq!(
+            unique_name(raw, |n| n == raw).into_vec(),
+            b"caf\xe9 (1).jpg"
         );
     }
 
     #[test]
     fn saved_files_get_distinct_names_in_order() {
-        let wanted: Vec<String> = ["a.txt", "b.txt", "a.txt", "a.txt"]
-            .map(String::from)
-            .into();
-        let on_disk = |n: &str| n == "b.txt";
+        let wanted = ["a.txt", "b.txt", "a.txt", "a.txt"].map(OsString::from);
+        let on_disk = |n: &OsStr| n == OsStr::new("b.txt");
         // Replacing: only the repeats within the request change.
         assert_eq!(
             assign_names(&wanted, false, on_disk),
-            ["a.txt", "b.txt", "a (1).txt", "a (2).txt"]
+            ["a.txt", "b.txt", "a (1).txt", "a (2).txt"].map(OsString::from)
         );
         // Keeping both: what is on disk is avoided as well.
         assert_eq!(
             assign_names(&wanted, true, on_disk),
-            ["a.txt", "b (1).txt", "a (1).txt", "a (2).txt"]
+            ["a.txt", "b (1).txt", "a (1).txt", "a (2).txt"].map(OsString::from)
+        );
+    }
+
+    #[test]
+    fn a_counter_never_takes_an_existing_file() {
+        let wanted = ["a.txt", "a.txt"].map(OsString::from);
+        let on_disk = |n: &OsStr| n == OsStr::new("a (1).txt");
+        assert_eq!(
+            assign_names(&wanted, false, on_disk),
+            ["a.txt", "a (2).txt"].map(OsString::from)
         );
     }
 

@@ -256,8 +256,9 @@ impl Drop for Producer {
 /// How long [`Producer::start`] waits for the node to appear.
 const START_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How many times in a row a source may say its buffer is too small before it is considered
-/// broken: a resize needs one retry, more means `size()` and `next_frame` disagree.
+/// How many times in a row a source may say its buffer is too small, without its size having
+/// changed, before it is considered broken: `size()` and `next_frame` disagree. Real resizes
+/// are not counted, a window being dragged larger makes many in a row.
 const MAX_RESIZE_RETRIES: u32 = 3;
 
 /// The id of the core object in `core.error` events (`PW_ID_CORE`).
@@ -1225,8 +1226,13 @@ fn capture_loop(
                     return;
                 }
             }
-            Err(e) if e.kind() == io::ErrorKind::InvalidInput && retries < MAX_RESIZE_RETRIES => {
-                retries += 1;
+            Err(e)
+                if e.kind() == io::ErrorKind::InvalidInput
+                    && (source.size() != (width, height) || retries < MAX_RESIZE_RETRIES) =>
+            {
+                if source.size() == (width, height) {
+                    retries += 1;
+                }
                 log::debug!("PipeWire: the source was resized ({e}), capturing again");
             }
             Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
@@ -1955,5 +1961,57 @@ mod tests {
         let _ = quit.send(());
         let _ = consumer.join();
         drop(producer);
+    }
+
+    /// Says its buffer is too small `refusals` times, growing each time if `grows`, and is
+    /// then gone.
+    struct Refusing {
+        width: u32,
+        refusals: u32,
+        grows: bool,
+    }
+
+    impl FrameSource for Refusing {
+        fn size(&self) -> (u32, u32) {
+            (self.width, 16)
+        }
+
+        fn format(&self) -> Format {
+            Format::Xrgb8888
+        }
+
+        fn next_frame(&mut self, _dst: &mut [u8], _stride: usize) -> io::Result<FrameInfo> {
+            if self.refusals == 0 {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            self.refusals -= 1;
+            self.width += u32::from(self.grows);
+            Err(io::ErrorKind::InvalidInput.into())
+        }
+    }
+
+    /// Runs the capture thread's loop over `source` and returns why it ended.
+    fn end_reason(source: Refusing) -> String {
+        let shared = Arc::new(Shared::new(source.width, 16, 0));
+        shared.set_streaming(true);
+        let (to_loop, _from_capture) = pw::channel::channel::<Msg>();
+        let (ended_tx, ended_rx) = mpsc::channel();
+        let ender = Arc::new(Ender::new(Box::new(move |reason| {
+            let _ = ended_tx.send(reason);
+        })));
+        capture_loop(Box::new(source), shared, to_loop, ender);
+        ended_rx.try_recv().expect("the loop ended the stream")
+    }
+
+    #[test]
+    fn only_refusals_without_a_resize_count_against_a_source() {
+        let refusing = |grows| Refusing {
+            width: 16,
+            refusals: MAX_RESIZE_RETRIES + 3,
+            grows,
+        };
+        assert_eq!(end_reason(refusing(true)), "the captured source is gone");
+        let stuck = end_reason(refusing(false));
+        assert!(stuck.starts_with("capture failed"), "{stuck}");
     }
 }

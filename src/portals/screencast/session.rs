@@ -10,7 +10,7 @@ use std::{
 use zbus::{Connection, OwnedObjectPath, object_server::SignalEmitter};
 
 use super::{super::remote_desktop::Remote, mutter};
-use crate::{bridge::unblock, pipewire_stream::Producer};
+use crate::{bridge::unblock, frontend, pipewire_stream::Producer};
 
 use super::restore::Restored;
 
@@ -118,6 +118,7 @@ struct Session {
 #[zbus::interface(name = "org.freedesktop.impl.portal.Session")]
 impl Session {
     async fn close(&self, #[zbus(connection)] connection: &Connection) {
+        frontend::forget(&self.handle);
         let state = lock(&self.sessions).remove(&self.handle);
         if let Some(state) = state
             && let Some(cast) = dispose(state).await

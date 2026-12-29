@@ -6,7 +6,9 @@
 //! `(app_id, id)`, so that re-adding replaces it and removing closes it. Portal buttons and
 //! the default action become server actions under keys of our own; the server's
 //! `ActionInvoked` / `NotificationReplied` signals are translated back into the portal's
-//! `ActionInvoked(app_id, id, action, parameter)`. Icon and sound files an app hands over
+//! `ActionInvoked(app_id, id, action, parameter)`, except for exported `app.` actions: those
+//! are run through `org.freedesktop.Application.ActivateAction` on the app's bus name, which
+//! also starts an app that has exited. Icon and sound files an app hands over
 //! as file descriptors are copied to a private directory in `$XDG_RUNTIME_DIR` (the server
 //! only takes paths) and deleted when the notification goes away or its popup expires.
 //!
@@ -29,7 +31,7 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::{
-        Arc, OnceLock,
+        Arc, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -41,7 +43,10 @@ use futures::{
     lock::Mutex as AsyncMutex,
     stream::{self, BoxStream},
 };
-use zbus::{Array, Connection, OwnedVariant, Proxy, Variant, object_server::SignalEmitter};
+use zbus::{
+    Array, Connection, OwnedVariant, Proxy, Variant, names::WellKnownName,
+    object_server::SignalEmitter,
+};
 
 use crate::{
     OBJECT_PATH,
@@ -182,9 +187,65 @@ fn remove_files(files: &[PathBuf]) {
     }
 }
 
+/// Which call in progress for each `(app_id, id)` is the newest. zbus runs every method
+/// call in its own task, and an add takes a while to prepare, so a later remove or add could
+/// otherwise be overtaken by it. Only calls in progress are remembered.
+#[derive(Default)]
+struct Latest(Mutex<Calls>);
+
+#[derive(Default)]
+struct Calls {
+    /// The number of the last call.
+    last: u64,
+    newest: HashMap<(String, String), u64>,
+}
+
+impl Latest {
+    fn calls(&self) -> MutexGuard<'_, Calls> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Records a call for `key`, superseding the ones still in progress.
+    fn begin(&self, key: (String, String)) -> Call<'_> {
+        let mut calls = self.calls();
+        calls.last += 1;
+        let number = calls.last;
+        calls.newest.insert(key.clone(), number);
+        Call {
+            latest: self,
+            key,
+            number,
+        }
+    }
+}
+
+struct Call<'a> {
+    latest: &'a Latest,
+    key: (String, String),
+    number: u64,
+}
+
+impl Call<'_> {
+    /// Whether no later call for the key has arrived. A later one that already finished has
+    /// forgotten the key, which counts too.
+    fn is_latest(&self) -> bool {
+        self.latest.calls().newest.get(&self.key) == Some(&self.number)
+    }
+}
+
+impl Drop for Call<'_> {
+    fn drop(&mut self) {
+        let mut calls = self.latest.calls();
+        if calls.newest.get(&self.key) == Some(&self.number) {
+            calls.newest.remove(&self.key);
+        }
+    }
+}
+
 struct Inner {
     connection: Connection,
     entries: AsyncMutex<HashMap<(String, String), Entry>>,
+    latest: Latest,
     /// Private directory for icon and sound files, when there is a runtime directory.
     dir: Option<PathBuf>,
     counter: AtomicU64,
@@ -208,6 +269,7 @@ impl Portal {
             let inner = Arc::new(Inner {
                 connection: connection.clone(),
                 entries: AsyncMutex::new(HashMap::new()),
+                latest: Latest::default(),
                 dir: private_dir(),
                 counter: AtomicU64::new(0),
             });
@@ -1004,10 +1066,9 @@ async fn handle(inner: &Inner, event: Event) {
                 return;
             };
             let token = entry.token.take();
-            let parameter = parameter(action, token, None);
-            let name = action.name.clone();
+            let click = click(&app_id, action, token, None);
             drop(entries);
-            emit(inner, &app_id, &notification, &name, parameter).await;
+            deliver(inner, &app_id, &notification, click).await;
         }
         Event::Reply { id, text } => {
             let Some(((app_id, notification), entry)) = found(&mut entries, id) else {
@@ -1017,44 +1078,108 @@ async fn handle(inner: &Inner, event: Event) {
                 return;
             };
             let token = entry.token.take();
-            let parameter = parameter(action, token, Some(text));
-            let name = action.name.clone();
+            let click = click(&app_id, action, token, Some(text));
             drop(entries);
-            emit(inner, &app_id, &notification, &name, parameter).await;
+            deliver(inner, &app_id, &notification, click).await;
         }
     }
 }
 
-/// The `parameter` of `ActionInvoked`: the action's target (when it has one), the platform
-/// data (with the activation token the server gave), and the reply text of a reply button.
-fn parameter(action: &Action, token: Option<String>, reply: Option<String>) -> Vec<OwnedVariant> {
-    let mut parameter = Vec::new();
-    if let Some(target) = action.target.as_ref().and_then(|t| t.try_clone().ok()) {
-        parameter.push(target);
-    }
-    let mut platform: HashMap<String, Variant<'static>> = HashMap::new();
-    if let Some(token) = token {
-        platform.insert("activation-token".to_owned(), Variant::from(token));
-    }
-    if let Ok(platform) = OwnedVariant::try_from(Variant::new(platform)) {
-        parameter.push(platform);
-    }
-    if let Some(text) = reply
-        && let Ok(text) = OwnedVariant::try_from(Variant::from(text))
-    {
-        parameter.push(text);
-    }
-    parameter
+/// Where a click on an action goes.
+enum Click<'a> {
+    /// `ActivateAction` of the app's `org.freedesktop.Application`, for an exported action.
+    Activate {
+        /// The action's name without `app.`.
+        action: String,
+        /// The target, then the reply text, when there are.
+        parameters: Vec<OwnedVariant>,
+        platform: HashMap<&'a str, Variant<'static>>,
+    },
+    /// The portal's `ActionInvoked` signal.
+    Signal {
+        action: String,
+        /// The target (when there is one), the platform data, and the reply text of a reply
+        /// button.
+        parameters: Vec<OwnedVariant>,
+    },
 }
 
-async fn emit(inner: &Inner, app_id: &str, id: &str, action: &str, parameter: Vec<OwnedVariant>) {
+/// What acting on `action` of a notification of `app_id` sends, with the activation token
+/// the server gave. An `app.` action of an app whose id is no bus name can only be signalled.
+fn click(
+    app_id: &str,
+    action: &Action,
+    token: Option<String>,
+    reply: Option<String>,
+) -> Click<'static> {
+    let exported = action
+        .name
+        .strip_prefix("app.")
+        .filter(|_| WellKnownName::try_from(app_id).is_ok());
+    let mut platform: HashMap<&'static str, Variant<'static>> = HashMap::new();
+    if let Some(token) = token {
+        // GTK before 4.10 reads the older key.
+        if exported.is_some() {
+            platform.insert("desktop-startup-id", Variant::from(token.clone()));
+        }
+        platform.insert("activation-token", Variant::from(token));
+    }
+    let mut parameters: Vec<OwnedVariant> = action
+        .target
+        .as_ref()
+        .and_then(|t| t.try_clone().ok())
+        .into_iter()
+        .collect();
+    let reply = reply.and_then(|text| OwnedVariant::try_from(Variant::from(text)).ok());
+    match exported {
+        Some(name) => {
+            parameters.extend(reply);
+            Click::Activate {
+                action: name.to_owned(),
+                parameters,
+                platform,
+            }
+        }
+        None => {
+            parameters.extend(OwnedVariant::try_from(Variant::new(platform)).ok());
+            parameters.extend(reply);
+            Click::Signal {
+                action: action.name.clone(),
+                parameters,
+            }
+        }
+    }
+}
+
+async fn deliver(inner: &Inner, app_id: &str, id: &str, click: Click<'_>) {
     let result = async {
-        let emitter = SignalEmitter::new(&inner.connection, OBJECT_PATH)?;
-        Portal::action_invoked(&emitter, app_id, id, action, &parameter).await
+        match click {
+            Click::Activate {
+                action,
+                parameters,
+                platform,
+            } => {
+                let proxy = Proxy::new(
+                    &inner.connection,
+                    app_id,
+                    desktop::application_path(app_id),
+                    "org.freedesktop.Application",
+                )
+                .await?;
+                // Not waited for: starting an app must not hold up the other signals.
+                proxy
+                    .call_noreply("ActivateAction", &(action, parameters, platform))
+                    .await
+            }
+            Click::Signal { action, parameters } => {
+                let emitter = SignalEmitter::new(&inner.connection, OBJECT_PATH)?;
+                Portal::action_invoked(&emitter, app_id, id, &action, &parameters).await
+            }
+        }
     }
     .await;
     if let Err(e) = result {
-        log::warn!("cannot send ActionInvoked for {app_id}/{id}: {e}");
+        log::warn!("cannot deliver the action of {app_id}/{id}: {e}");
     }
 }
 
@@ -1076,6 +1201,8 @@ impl Portal {
         notification: HashMap<String, OwnedVariant>,
     ) -> zbus::fdo::Result<()> {
         let inner = self.inner(connection).clone();
+        // Before the first await, so calls are numbered in the order they arrive.
+        let call = inner.latest.begin((app_id.clone(), id.clone()));
         let proxy = server_proxy(&inner.connection).await.map_err(failed)?;
         let capabilities: Vec<String> = proxy.call("GetCapabilities", &()).await.map_err(failed)?;
         let server = Server {
@@ -1102,6 +1229,10 @@ impl Portal {
 
         let key = (app_id, id);
         let mut entries = inner.entries.lock().await;
+        if !call.is_latest() {
+            remove_files(&files);
+            return Ok(());
+        }
         prune_expired(
             &mut entries,
             Instant::now(),
@@ -1161,7 +1292,16 @@ impl Portal {
         id: String,
     ) -> zbus::fdo::Result<()> {
         let inner = self.inner(connection).clone();
-        let entry = inner.entries.lock().await.remove(&(app_id, id));
+        let key = (app_id, id);
+        let call = inner.latest.begin(key.clone());
+        let entry = {
+            let mut entries = inner.entries.lock().await;
+            // A later add must not lose what it showed.
+            if !call.is_latest() {
+                return Ok(());
+            }
+            entries.remove(&key)
+        };
         let Some(entry) = entry else { return Ok(()) };
         entry.remove_files();
         let proxy = server_proxy(&inner.connection).await.map_err(failed)?;
@@ -1329,6 +1469,70 @@ mod tests {
         let mut kept: Vec<_> = entries.keys().map(|k| k.1.clone()).collect();
         kept.sort();
         assert_eq!(kept, ["0", "3", "4"]);
+    }
+
+    #[test]
+    fn only_the_newest_call_for_a_notification_applies() {
+        let latest = Latest::default();
+        let key = |id: &str| (String::from("app"), id.to_owned());
+        let first = latest.begin(key("1"));
+        let other = latest.begin(key("2"));
+        assert!(first.is_latest());
+        let second = latest.begin(key("1"));
+        assert!(!first.is_latest() && second.is_latest() && other.is_latest());
+        // The newer call finishing first does not revive the older one.
+        drop(second);
+        assert!(!first.is_latest());
+        drop(first);
+        drop(other);
+        assert!(latest.calls().newest.is_empty());
+    }
+
+    #[test]
+    fn exported_actions_activate_the_app() {
+        let value = |s: &str| OwnedVariant::try_from(Variant::from(s)).expect("a string");
+        let strings = |p: &[OwnedVariant]| -> Vec<Option<String>> {
+            p.iter().map(|v| as_str(v).map(str::to_owned)).collect()
+        };
+        let action = |name: &str| Action {
+            name: name.to_owned(),
+            target: Some(value("chat")),
+        };
+        let Click::Activate {
+            action: name,
+            parameters,
+            platform,
+        } = click(
+            "org.example.App",
+            &action("app.open"),
+            Some("t".into()),
+            Some("hi".into()),
+        )
+        else {
+            panic!("not activated");
+        };
+        assert_eq!(name, "open");
+        assert_eq!(
+            strings(&parameters),
+            [Some("chat".into()), Some("hi".into())]
+        );
+        assert!(platform.contains_key("activation-token"));
+
+        for (app, name) in [("org.example.App", "open"), ("nodots", "app.open")] {
+            let Click::Signal {
+                action: sent,
+                parameters,
+            } = click(app, &action(name), None, Some("hi".into()))
+            else {
+                panic!("{app} {name} was activated");
+            };
+            assert_eq!(sent, name);
+            // Target, platform data, reply.
+            assert_eq!(
+                strings(&parameters),
+                [Some("chat".into()), None, Some("hi".into())]
+            );
+        }
     }
 
     #[test]

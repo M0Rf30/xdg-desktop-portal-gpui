@@ -25,6 +25,9 @@
 //! The monitors' layout is [`crate::outputs`]'s, from `wl_output` and `xdg-output`, which every
 //! compositor (niri included) implements.
 //!
+//! The `Notify*` calls of a session are injected in the order they arrive, even when one of
+//! them has to ask where a window is first.
+//!
 //! `ConnectToEIS` gives the app an EIS connection ([`crate::eis`]) to the same injector,
 //! instead of the `Notify*` calls: like the frontend, a session that has connected refuses
 //! them from then on, and connects only once. Its absolute pointer reaches the monitors the
@@ -45,8 +48,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use futures::channel::oneshot;
 use serde_json::Value;
-use zbus::{Connection, OwnedObjectPath, OwnedVariant, fdo};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, fdo, message::Header};
 
 use super::clipboard;
 use super::screencast::{
@@ -57,7 +61,7 @@ use crate::{
     bridge::{Ui, unblock},
     compositor::{self, Compositor, hyprland, sway},
     data_control::Clipboard,
-    dialog, eis, outputs,
+    dialog, eis, frontend, outputs,
     request::{self, Results},
     virtual_input::{self, Axis, Devices, Injector},
 };
@@ -116,6 +120,39 @@ struct Started {
     compositor: Compositor,
     /// The compositor's view of its windows, for the window streams.
     windows: Mutex<Option<Arc<Snapshot>>>,
+    /// The line the `Notify*` calls wait in.
+    turns: Turns,
+}
+
+/// A line for the `Notify*` calls of one session, which have to reach the compositor in the
+/// order they were made. zbus starts a task for each in the order they arrive, but one that
+/// has to ask where a window is would be overtaken by those behind it. A place in the line is
+/// taken when it is asked for, not when first waited on, which makes it first come, first
+/// served (`futures::lock::Mutex` is not).
+#[derive(Default)]
+struct Turns(Mutex<Option<oneshot::Receiver<()>>>);
+
+/// The right to inject; the next in line has it once this is dropped.
+struct Turn {
+    _done: oneshot::Sender<()>,
+}
+
+impl Turns {
+    fn wait(&self) -> impl Future<Output = Turn> {
+        let (done, behind) = oneshot::channel();
+        let ahead = self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .replace(behind);
+        async move {
+            if let Some(ahead) = ahead {
+                // Nothing is ever sent: this ends as the turn ahead is dropped.
+                let _ = ahead.await;
+            }
+            Turn { _done: done }
+        }
+    }
 }
 
 /// A session's EIS connection.
@@ -722,6 +759,19 @@ impl Portal {
         }
         Ok(started)
     }
+
+    /// [`Portal::started`] for a `Notify*` call that injects, once the calls made before it
+    /// have. The turn is to be held until this one's input is injected too.
+    async fn in_turn(
+        &self,
+        session: &OwnedObjectPath,
+        device: u32,
+    ) -> fdo::Result<(Arc<Started>, Turn)> {
+        let started = self.started(session, device)?;
+        // Nothing may be awaited before the place in the line is taken.
+        let turn = started.turns.wait().await;
+        Ok((started, turn))
+    }
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.RemoteDesktop")]
@@ -740,6 +790,7 @@ impl Portal {
     async fn create_session(
         &self,
         #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
         handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         _app_id: String,
@@ -749,9 +800,23 @@ impl Portal {
         let connection_for_work = connection.clone();
         let work = async move {
             let state = State::new(Some(Remote::default()));
-            if !open_session(&connection_for_work, &sessions, session_handle, state).await {
+            let opened = open_session(
+                &connection_for_work,
+                &sessions,
+                session_handle.clone(),
+                state,
+            )
+            .await;
+            if !opened {
                 return request::failed();
             }
+            frontend::owns(
+                &connection_for_work,
+                &header,
+                &session_handle,
+                frontend::Kind::Session,
+            )
+            .await;
             // The interface defines no keys for these results.
             (request::SUCCESS, Results::new())
         };
@@ -935,6 +1000,7 @@ impl Portal {
                 targets: streams.iter().filter_map(Target::of).collect(),
                 compositor: compositor::current(),
                 windows: Mutex::new(None),
+                turns: Turns::default(),
             };
             let mut locked = lock(&sessions);
             let Some(remote) = locked
@@ -962,9 +1028,8 @@ impl Portal {
         dx: f64,
         dy: f64,
     ) -> fdo::Result<()> {
-        self.started(&session_handle, POINTER)?
-            .injector
-            .pointer_motion(dx, dy);
+        let (started, _turn) = self.in_turn(&session_handle, POINTER).await?;
+        started.injector.pointer_motion(dx, dy);
         Ok(())
     }
 
@@ -976,7 +1041,7 @@ impl Portal {
         x: f64,
         y: f64,
     ) -> fdo::Result<()> {
-        let started = self.started(&session_handle, POINTER)?;
+        let (started, _turn) = self.in_turn(&session_handle, POINTER).await?;
         let at = started.map(stream, x, y).await?;
         started
             .injector
@@ -992,9 +1057,8 @@ impl Portal {
         state: u32,
     ) -> fdo::Result<()> {
         let (button, state) = (code(button)?, pressed(state)?);
-        self.started(&session_handle, POINTER)?
-            .injector
-            .button(button, state);
+        let (started, _turn) = self.in_turn(&session_handle, POINTER).await?;
+        started.injector.button(button, state);
         Ok(())
     }
 
@@ -1009,9 +1073,8 @@ impl Portal {
             .get("finish")
             .and_then(|v| bool::try_from(v.try_clone().ok()?).ok())
             .unwrap_or(false);
-        self.started(&session_handle, POINTER)?
-            .injector
-            .scroll(dx, dy, finish);
+        let (started, _turn) = self.in_turn(&session_handle, POINTER).await?;
+        started.injector.scroll(dx, dy, finish);
         Ok(())
     }
 
@@ -1023,9 +1086,8 @@ impl Portal {
         steps: i32,
     ) -> fdo::Result<()> {
         let axis = axis(axis_number)?;
-        self.started(&session_handle, POINTER)?
-            .injector
-            .scroll_discrete(axis, steps);
+        let (started, _turn) = self.in_turn(&session_handle, POINTER).await?;
+        started.injector.scroll_discrete(axis, steps);
         Ok(())
     }
 
@@ -1037,9 +1099,8 @@ impl Portal {
         state: u32,
     ) -> fdo::Result<()> {
         let (keycode, state) = (code(keycode)?, pressed(state)?);
-        self.started(&session_handle, KEYBOARD)?
-            .injector
-            .key(keycode, state);
+        let (started, _turn) = self.in_turn(&session_handle, KEYBOARD).await?;
+        started.injector.key(keycode, state);
         Ok(())
     }
 
@@ -1052,9 +1113,8 @@ impl Portal {
     ) -> fdo::Result<()> {
         // Keysyms above 0x7fffffff (none are assigned) arrive as negative numbers.
         let state = pressed(state)?;
-        self.started(&session_handle, KEYBOARD)?
-            .injector
-            .keysym(keysym as u32, state);
+        let (started, _turn) = self.in_turn(&session_handle, KEYBOARD).await?;
+        started.injector.keysym(keysym as u32, state);
         Ok(())
     }
 
@@ -1147,6 +1207,7 @@ impl Drop for Dropping {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures::FutureExt;
     use serde_json::json;
     use wayland_client::protocol::wl_output::Transform;
 
@@ -1569,5 +1630,23 @@ mod tests {
         assert!(place.size.0 > 0.0 && place.size.1 > 0.0);
         assert!(place.origin.0 + place.size.0 <= place.extent.0 + 1.0);
         assert!(place.origin.1 + place.size.1 <= place.extent.1 + 1.0);
+    }
+
+    #[test]
+    fn calls_are_let_through_in_the_order_they_came() {
+        let turns = Turns::default();
+        let mut first = Box::pin(turns.wait());
+        let mut second = Box::pin(turns.wait());
+        let mut third = Box::pin(turns.wait());
+        // Polled last first: having nothing of its own to wait for does not let a call ahead.
+        assert!((&mut third).now_or_never().is_none());
+        assert!((&mut second).now_or_never().is_none());
+        let turn = (&mut first).now_or_never().expect("nothing is ahead");
+        assert!((&mut second).now_or_never().is_none(), "the first holds on");
+        drop(turn);
+        assert!((&mut third).now_or_never().is_none());
+        let turn = (&mut second).now_or_never().expect("the second is next");
+        drop(turn);
+        assert!((&mut third).now_or_never().is_some());
     }
 }

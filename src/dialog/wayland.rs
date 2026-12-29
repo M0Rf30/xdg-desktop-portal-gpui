@@ -56,11 +56,16 @@ use wayland_protocols::xdg::{
     },
 };
 
+/// The longest handle passed on. Compositors issue a few dozen bytes, and one that does not
+/// fit a Wayland message (4096 bytes) ends the connection every dialog is on.
+const MAX_HANDLE: usize = 1024;
+
 /// The handle in a `wayland:HANDLE` window identifier. `None` for any other identifier (X11,
-/// empty) and for a handle no compositor could have issued: Wayland strings cannot hold a NUL.
+/// empty) and for a handle no compositor could have issued: one that is overlong, or holds a
+/// NUL, which Wayland strings cannot.
 pub fn handle_of(parent_window: &str) -> Option<&str> {
     let handle = parent_window.strip_prefix("wayland:")?;
-    (!handle.is_empty() && !handle.contains('\0')).then_some(handle)
+    (!handle.is_empty() && handle.len() <= MAX_HANDLE && !handle.contains('\0')).then_some(handle)
 }
 
 /// What a dialog holds on our connection for as long as it lives: the imported parent, if it
@@ -441,6 +446,13 @@ mod tests {
         assert_eq!(handle_of("wayland:"), None);
         assert_eq!(handle_of("Wayland:1234"), None);
         assert_eq!(handle_of(" wayland:1234"), None);
+    }
+
+    #[test]
+    fn an_overlong_handle_is_refused() {
+        let longest = format!("wayland:{}", "a".repeat(MAX_HANDLE));
+        assert!(handle_of(&longest).is_some());
+        assert_eq!(handle_of(&format!("{longest}a")), None);
     }
 
     #[test]

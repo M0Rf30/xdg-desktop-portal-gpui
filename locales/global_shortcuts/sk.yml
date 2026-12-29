@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Stlačte klávesy…"
   clash: "Rovnaké klávesy ako „%{other}“"
   needs_modifier: "K tejto klávese pridajte Ctrl, Alt alebo Super"
-  missing_include: "niri zatiaľ nenačítava súbor so skratkami, takže tieto klávesy nebudú fungovať. Pridajte tento riadok na koniec konfigurácie niri:"
+  missing_include: "niri zatiaľ nenačítava súbor so skratkami, takže tieto klávesy nebudú fungovať. Pridajte tento riadok na začiatok konfigurácie niri, pred vlastné klávesové skratky:"
   unusual_path: "%{compositor} nemožno prikázať spustenie %{path}, pretože cesta obsahuje medzery alebo špeciálne znaky, takže tieto klávesy nebudú fungovať. Nainštalujte portál do cesty zloženej iba z písmen, číslic a znakov . _ - /."
   copy: "Kopírovať"
   copied: "Skopírované"

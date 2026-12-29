@@ -224,6 +224,8 @@ struct Handle {
 struct State {
     outputs: Vec<OutputEntry>,
     handles: Vec<Handle>,
+    /// The toplevel list sent `finished`, so it may be destroyed.
+    list_finished: bool,
     ext: ext::State,
     wlr: wlr::State,
 }
@@ -334,6 +336,22 @@ impl Link {
         self.globals
             .bind::<ExtForeignToplevelListV1, _, _>(&self.qh, 1..=1, ())
             .ok()
+    }
+
+    /// Ends the listing on a connection that lives on: every handle left alive keeps getting
+    /// title events, which a paused capture does not read, and the compositor drops a client
+    /// whose socket stays full.
+    fn close_toplevel_list(&mut self, list: &ExtForeignToplevelListV1) -> io::Result<()> {
+        list.stop();
+        // `finished` answers `stop`; until it came, windows may still be announced.
+        self.roundtrip()?;
+        for handle in self.state.handles.drain(..) {
+            handle.proxy.destroy();
+        }
+        if self.state.list_finished {
+            list.destroy();
+        }
+        Ok(())
     }
 
     fn shm(&self) -> io::Result<WlShm> {
@@ -650,14 +668,18 @@ impl Dispatch<ExtForeignToplevelListV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } = event {
-            state.handles.push(Handle {
-                proxy: toplevel,
-                identifier: String::new(),
-                app_id: String::new(),
-                title: String::new(),
-                closed: false,
-            });
+        match event {
+            ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } => {
+                state.handles.push(Handle {
+                    proxy: toplevel,
+                    identifier: String::new(),
+                    app_id: String::new(),
+                    title: String::new(),
+                    closed: false,
+                });
+            }
+            ext_foreign_toplevel_list_v1::Event::Finished => state.list_finished = true,
+            _ => {}
         }
     }
 

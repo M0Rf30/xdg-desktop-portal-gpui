@@ -26,7 +26,8 @@ use super::{
     image::inverse, unsupported,
 };
 
-/// How often a failed frame is tried again before the source counts as lost.
+/// How often a failed frame is tried again before the source counts as lost. A frame refused
+/// because the constraints changed under it does not count.
 const RETRIES: u32 = 3;
 
 /// What the session said about the buffers it takes.
@@ -137,12 +138,19 @@ impl Capture {
         (len, stride): (usize, usize),
     ) -> io::Result<FrameInfo> {
         let mut failures = 0;
+        // The size and format of a frame just refused for its buffer.
+        let mut refused = None;
         loop {
             link.refresh()?;
             if link.state.ext.stopped {
                 return Err(io::ErrorKind::BrokenPipe.into());
             }
             (*size, *format) = self.constraints(link)?;
+            // A window being resized is refused frame after frame, each time with new
+            // constraints; only a refusal that changes nothing is the source failing.
+            if refused.take() == Some((*size, *format)) {
+                count_failure(&mut failures)?;
+            }
             if !fits(len, stride, *size) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -174,13 +182,12 @@ impl Capture {
                 Some(Err(Failure::Stopped)) | None => {
                     return Err(io::ErrorKind::BrokenPipe.into());
                 }
-                // The new constraints are in the queue already.
-                Some(Err(Failure::Constraints | Failure::Unknown)) => {
-                    failures += 1;
-                    if failures > RETRIES {
-                        return Err(io::Error::other("the compositor keeps failing the frame"));
-                    }
+                Some(Err(Failure::Constraints)) => {
+                    // Whatever the compositor announces next is in before it is compared.
+                    link.roundtrip()?;
+                    refused = Some((*size, *format));
                 }
+                Some(Err(Failure::Unknown)) => count_failure(&mut failures)?,
             }
         }
     }
@@ -188,6 +195,15 @@ impl Capture {
     pub fn destroy(&self) {
         self.session.destroy();
     }
+}
+
+/// Counts one more failed frame; an error once there were too many.
+fn count_failure(failures: &mut u32) -> io::Result<()> {
+    *failures += 1;
+    if *failures > RETRIES {
+        return Err(io::Error::other("the compositor keeps failing the frame"));
+    }
+    Ok(())
 }
 
 /// The `ext_image_capture_source_v1` for `source`.
@@ -227,7 +243,7 @@ fn create_source(link: &mut Link, source: &Source) -> io::Result<ExtImageCapture
                 .map_err(io::Error::other)?;
             let created = manager.create_source(&handle.proxy, &link.qh, ());
             manager.destroy();
-            list.stop();
+            link.close_toplevel_list(&list)?;
             Ok(created)
         }
     }

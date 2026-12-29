@@ -7,9 +7,12 @@
 //! through `swaymsg` is not seen.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
+
+use super::trigger::canonical_key;
 
 /// How deep `include` lines are followed.
 const MAX_DEPTH: usize = 8;
@@ -30,8 +33,8 @@ fn modifier(name: &str) -> Option<&'static str> {
 }
 
 /// A key combination (`$mod+Shift+a`, `Mod4+Shift+a`) as its modifiers, sorted, and its key,
-/// lowercase, so that two spellings of one combination are equal. `None` when a part is not
-/// understood.
+/// by the name triggers use and lowercase, so that two spellings of one combination are equal
+/// (`Prior` and `Page_Up`). `None` when a part is not understood.
 pub fn canonical(combo: &str) -> Option<String> {
     let mut parts: Vec<&str> = combo.split('+').collect();
     let key = parts.pop().filter(|k| !k.is_empty())?;
@@ -43,7 +46,7 @@ pub fn canonical(combo: &str) -> Option<String> {
     mods.dedup();
     mods.push("");
     let mut out = mods.join("+");
-    out.push_str(&key.to_ascii_lowercase());
+    out.push_str(&canonical_key(key).to_ascii_lowercase());
     Some(out)
 }
 
@@ -116,37 +119,57 @@ fn scan(
     include: &mut dyn FnMut(&str, &Path) -> Vec<Included>,
     depth: usize,
 ) {
-    // Inside `mode "x" {`, `bar {` and the like the binds are not the default mode's.
-    let mut nested = 0usize;
-    for line in logical_lines(config) {
+    // The open blocks, innermost last, each as the words sway reads before the lines in it:
+    // `bindsym --locked {` puts `bindsym --locked` before every key.
+    let mut blocks: Vec<String> = Vec::new();
+    let lines = logical_lines(config);
+    let mut previous = Cow::Borrowed("");
+    for line in &lines {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         if line.starts_with('}') {
-            nested = nested.saturating_sub(1);
+            blocks.pop();
             continue;
         }
-        let opens = line.ends_with('{');
-        let mut words = line.split_whitespace();
-        let command = words.next().unwrap_or_default();
-        if opens {
-            nested += 1;
-        }
-        if nested > 0 {
+        // A brace on a line of its own opens the block of the line before.
+        if line == "{" {
+            blocks.push(previous.to_string());
             continue;
+        }
+        let full = match blocks.last() {
+            Some(block) => Cow::Owned(format!("{block} {line}")),
+            None => Cow::Borrowed(line),
+        };
+        if let Some(header) = full.strip_suffix('{') {
+            blocks.push(header.trim_end().to_owned());
+            continue;
+        }
+        let mut words = full.split_whitespace();
+        let mut command = words.next().unwrap_or_default();
+        // `mode "default"` spells out the default mode; the binds of any other mode are not
+        // in force in it.
+        if command == "mode" {
+            let name = words.find(|w| *w != "--pango_markup").unwrap_or_default();
+            let default = matches!(
+                substitute(name, vars).as_str(),
+                "default" | "\"default\"" | "'default'"
+            );
+            command = words.next().filter(|_| default).unwrap_or_default();
         }
         match command {
             "set" => {
-                let (Some(name), rest) = (words.next(), words.collect::<Vec<_>>().join(" ")) else {
-                    continue;
-                };
-                if name.starts_with('$') {
-                    vars.insert(name.to_owned(), substitute(&rest, vars));
+                if let Some(name) = words.next()
+                    && name.starts_with('$')
+                {
+                    let value = words.collect::<Vec<_>>().join(" ");
+                    vars.insert(name.to_owned(), substitute(&value, vars));
                 }
             }
             "include" if depth < MAX_DEPTH => {
-                let pattern = substitute(line["include".len()..].trim(), vars);
+                let argument = full.split_once("include").map_or("", |(_, rest)| rest);
+                let pattern = substitute(argument.trim(), vars);
                 for file in include(&pattern, base) {
                     scan(&file.text, &file.dir, vars, found, include, depth + 1);
                 }
@@ -159,6 +182,7 @@ fn scan(
             }
             _ => {}
         }
+        previous = full;
     }
 }
 
@@ -270,6 +294,8 @@ mod tests {
         }
         assert_eq!(canonical("Ctrl+Mod1+t"), canonical("Control+Alt+t"));
         assert_eq!(canonical("Return").as_deref(), Some("return"));
+        assert_eq!(canonical("Mod4+Prior"), canonical("Mod4+Page_Up"));
+        assert_eq!(canonical("Mod4+KP_Next"), canonical("Mod4+KP_Page_Down"));
         assert_ne!(canonical("Mod4+a"), canonical("Mod1+a"));
     }
 
@@ -332,6 +358,33 @@ bindsym $mod+r mode \"resize\"
 ";
         let found = bindings(config, &base(), &mut none);
         assert_eq!(found, HashSet::from(["logo+r".to_owned()]));
+    }
+
+    #[test]
+    fn blocks_and_the_spelled_out_default_mode_are_expanded() {
+        let config = "\
+set $mod Mod4
+bindsym --locked {
+    XF86AudioMute exec pactl
+    $mod+a exec a
+}
+mode \"default\" {
+    bindsym $mod+b exec b
+    bindsym {
+        $mod+c exec c
+    }
+}
+mode \"resize\"
+{
+    bindsym {
+        Left resize shrink width 10px
+    }
+}
+bindsym $mod+d exec d
+";
+        let found = bindings(config, &base(), &mut none);
+        let expected = ["xf86audiomute", "logo+a", "logo+b", "logo+c", "logo+d"];
+        assert_eq!(found, HashSet::from(expected.map(str::to_owned)));
     }
 
     #[test]

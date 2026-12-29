@@ -25,7 +25,12 @@
 
 use std::{collections::HashMap, io::Write, os::fd::OwnedFd};
 
-use futures::{StreamExt, executor::block_on, lock::Mutex};
+use futures::{
+    StreamExt,
+    executor::block_on,
+    future::{self, Either},
+    lock::Mutex,
+};
 use zbus::{
     Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Proxy, Variant,
     proxy::{self, CacheProperties},
@@ -186,12 +191,22 @@ async fn prompt(
     let proxy = proxy(connection, prompt, PROMPT_INTERFACE).await?;
     // Subscribed before `Prompt` starts it, so a quick answer is not missed.
     let mut completed = proxy.receive_signal("Completed").await?;
+    // A service that exits or restarts takes the prompt with it: `Completed` never comes.
+    let mut owner_changed = proxy.receive_owner_changed().await?;
     let dismiss = Cleanup::new(connection, prompt, PROMPT_INTERFACE, "Dismiss");
     proxy.call::<_, _, ()>("Prompt", &(window_id,)).await?;
-    let signal = completed
-        .next()
-        .await
-        .ok_or_else(|| Error::Failed("the connection ended during a prompt".into()))?;
+    let signal = match future::select(completed.next(), owner_changed.next()).await {
+        Either::Left((signal, _)) => {
+            signal.ok_or_else(|| Error::Failed("the connection ended during a prompt".into()))?
+        }
+        Either::Right(_) => {
+            // Nothing left to dismiss, and a call would only start the service again.
+            dismiss.disarm();
+            return Err(Error::Failed(
+                "the Secret Service went away during a prompt".into(),
+            ));
+        }
+    };
     dismiss.disarm();
     let (dismissed, result): (bool, OwnedVariant) = signal.body().deserialize()?;
     if dismissed {
@@ -430,6 +445,8 @@ mod tests {
         locked: bool,
         /// The user dismisses the prompts instead of answering them.
         dismiss: bool,
+        /// The service drops off the bus instead of completing a prompt.
+        vanish: bool,
         /// The service refuses to open sessions.
         refuse_sessions: bool,
         /// The algorithms of the `OpenSession` calls.
@@ -596,6 +613,24 @@ mod tests {
             window_id: String,
             #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
         ) -> fdo::Result<()> {
+            let vanish = lock(&self.0).vanish;
+            if vanish {
+                // What the bus daemon tells of a name whose owner left, sender included: zbus
+                // ignores the signal from anyone else.
+                let left = zbus::Message::signal(
+                    "/org/freedesktop/DBus",
+                    "org.freedesktop.DBus",
+                    "NameOwnerChanged",
+                )
+                .sender("org.freedesktop.DBus")
+                .build(&(SERVICE, ":1.7", ""))
+                .map_err(|e| fdo::Error::Failed(e.to_string()))?;
+                return emitter
+                    .connection()
+                    .send(&left)
+                    .await
+                    .map_err(|e| fdo::Error::Failed(e.to_string()));
+            }
             let dismissed = {
                 let mut state = lock(&self.0);
                 state.windows.push(window_id);
@@ -869,6 +904,18 @@ mod tests {
             retrieve(&client, "org.example.App", "").await
         });
         assert!(matches!(result, Err(Error::Dismissed)), "{result:?}");
+        assert!(lock(&state).items.is_empty());
+    }
+
+    #[test]
+    fn a_service_that_goes_away_during_a_prompt_is_a_failure() {
+        let state = state(true);
+        lock(&state).vanish = true;
+        let result = block_on(async {
+            let client = connect(&state).await;
+            retrieve(&client, "org.example.App", "").await
+        });
+        assert!(matches!(result, Err(Error::Failed(_))), "{result:?}");
         assert!(lock(&state).items.is_empty());
     }
 

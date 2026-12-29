@@ -6,7 +6,7 @@
 //! `-compose` command line, so it is started that way. With no mail client the request
 //! fails (response 2), which tells the app to fall back to something of its own.
 
-use std::{collections::HashMap, io, path::Path, process::Command};
+use std::{collections::HashMap, io, path::Path};
 
 use freedesktop_desktop_entry::get_languages_from_env;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
@@ -165,15 +165,7 @@ fn open(id: &str, message: &Message, activation_token: Option<&str>) -> io::Resu
         .parse_exec_with_uris::<String>(&[], &get_languages_from_env())
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
     args.extend(["-compose".to_string(), mailto]);
-    let mut command = Command::new("systemd-run");
-    command
-        .args(["--user", "--scope", "--quiet", "--collect", "--"])
-        .args(&args);
-    if let Some(token) = activation_token {
-        command.env("XDG_ACTIVATION_TOKEN", token);
-        command.env("DESKTOP_STARTUP_ID", token);
-    }
-    desktop::spawn_reaped(&mut command)
+    desktop::run(id, &entry, &args, activation_token)
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Email")]

@@ -28,7 +28,7 @@ use gpui::{
     Styled, Window, actions, div, prelude::FluentBuilder,
 };
 use zbus::{
-    Connection, ObjectPath, ObjectServer, OwnedObjectPath, OwnedVariant, Variant,
+    Connection, ObjectPath, ObjectServer, OwnedObjectPath, OwnedVariant, Variant, message::Header,
     object_server::SignalEmitter,
 };
 
@@ -37,6 +37,7 @@ use crate::{
     bridge::{Ui, unblock},
     desktop::{self, AppInfo},
     dialog::{self, Cancel, Confirm, Reply},
+    frontend,
     request::{self, Results},
     shortcuts::{
         self, Bind, Mode,
@@ -434,7 +435,8 @@ fn requested(shortcuts: Vec<Listed>) -> Vec<Requested> {
                 if parsed.is_none() && !text.is_empty() {
                     log::debug!("{id}: cannot read the preferred trigger {text:?}");
                 }
-                parsed
+                // The capture field refuses a plain typing key, so the prefill must too.
+                parsed.filter(Trigger::can_stand_alone)
             }),
             id,
         })
@@ -536,6 +538,7 @@ impl Portal {
     async fn create_session(
         &self,
         #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
         handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         app_id: String,
@@ -568,7 +571,7 @@ impl Portal {
                 }
             }
             shared.sessions().push((
-                session_handle,
+                session_handle.clone(),
                 SessionState {
                     app_id,
                     shortcuts: Vec::new(),
@@ -576,6 +579,13 @@ impl Portal {
                     configuring: false,
                 },
             ));
+            frontend::owns(
+                connection,
+                &header,
+                &session_handle,
+                frontend::Kind::Session,
+            )
+            .await;
             (request::SUCCESS, Results::new())
         };
         request::run(connection, handle, work).await
@@ -638,8 +648,8 @@ impl Portal {
             let handle = session_handle.clone();
             std::thread::spawn(move || {
                 let done = block_on(async {
-                    portal.adopt(&handle, &shortcuts)?;
                     portal.remember(&app_id, &shortcuts).await;
+                    portal.adopt(&handle, &shortcuts)?;
                     portal.shared.apply(Some(&handle)).await;
                     Some(portal.current(&handle, &ids))
                 });
@@ -775,11 +785,14 @@ impl Portal {
             .zip(answers)
             .map(|(s, trigger)| Shortcut::new(&s.id, &s.description, trigger))
             .collect();
+        // Remembered first: the application may have closed the session under the dialog, and
+        // the keys chosen are for its next one too.
+        self.remember(&app_id, &edited).await;
         if self.adopt(&handle, &edited).is_none() {
             return;
         }
-        self.remember(&app_id, &edited).await;
-        self.shared.apply(None).await;
+        // The application hears of the result once, below, whether or not the binds changed.
+        self.shared.apply(Some(&handle)).await;
         self.shared.changed(&handle).await;
     }
 }
@@ -814,6 +827,7 @@ struct Session {
 #[zbus::interface(name = "org.freedesktop.impl.portal.Session")]
 impl Session {
     async fn close(&self, #[zbus(object_server)] server: &ObjectServer) {
+        frontend::forget(&self.handle);
         self.shared.sessions().retain(|(h, _)| *h != self.handle);
         if let Err(e) = server.remove::<Self, _>(&self.handle).await {
             log::debug!("session {} already gone: {e}", self.handle);
@@ -951,7 +965,8 @@ impl Binder {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(trigger) = Trigger::from_keystroke(&event.keystroke) else {
+        let press = gpui_platform_linux::last_key_press();
+        let Some(trigger) = Trigger::from_press(press, &event.keystroke) else {
             return;
         };
         cx.stop_propagation();
@@ -1304,10 +1319,21 @@ mod tests {
             "preferred_trigger".into(),
             Variant::from("HYPER+?".to_owned()).try_into().unwrap(),
         );
-        let read = requested(vec![("mute".into(), properties), ("odd".into(), bad)]);
+        let mut typing = Dict::new();
+        typing.insert(
+            "preferred_trigger".into(),
+            Variant::from("space".to_owned()).try_into().unwrap(),
+        );
+        let read = requested(vec![
+            ("mute".into(), properties),
+            ("odd".into(), bad),
+            ("talk".into(), typing),
+        ]);
         assert_eq!(read[0].description, "Mute");
         assert_eq!(read[0].preferred, Some(trigger("LOGO+m")));
         assert_eq!(read[1].preferred, None);
+        // A key that typing needs is not offered for grabbing.
+        assert_eq!(read[2].preferred, None);
     }
 
     #[test]
@@ -1345,7 +1371,7 @@ mod tests {
     ) -> (
         gpui::Entity<Binder>,
         futures::channel::oneshot::Receiver<Vec<Option<Trigger>>>,
-        &mut gpui::VisualTestContext,
+        gpui::VisualTestContext,
     ) {
         cx.update(|cx| {
             crate::theme::init(cx);
@@ -1385,7 +1411,8 @@ mod tests {
 
     #[gpui::test]
     fn the_next_key_combination_becomes_the_trigger(cx: &mut gpui::TestAppContext) {
-        let (view, mut answer, cx) = open(cx);
+        let (view, mut answer, mut cx) = open(cx);
+        let cx = &mut cx;
         start_capture(&view, 0, cx);
         cx.simulate_keystrokes("ctrl-shift-a");
         assert_eq!(
@@ -1403,7 +1430,8 @@ mod tests {
 
     #[gpui::test]
     fn escape_and_backspace_act_on_the_field_not_the_dialog(cx: &mut gpui::TestAppContext) {
-        let (view, mut answer, cx) = open(cx);
+        let (view, mut answer, mut cx) = open(cx);
+        let cx = &mut cx;
         start_capture(&view, 1, cx);
         cx.simulate_keystrokes("escape");
         assert_eq!(keys(&view, cx)[1].as_deref(), Some("CTRL+m"));
@@ -1424,7 +1452,8 @@ mod tests {
 
     #[gpui::test]
     fn a_plain_letter_is_not_taken(cx: &mut gpui::TestAppContext) {
-        let (view, _answer, cx) = open(cx);
+        let (view, _answer, mut cx) = open(cx);
+        let cx = &mut cx;
         start_capture(&view, 0, cx);
         cx.simulate_keystrokes("a");
         assert_eq!(keys(&view, cx)[0], None);
@@ -1436,7 +1465,8 @@ mod tests {
 
     #[gpui::test]
     fn two_shortcuts_cannot_share_a_key(cx: &mut gpui::TestAppContext) {
-        let (view, mut answer, cx) = open(cx);
+        let (view, mut answer, mut cx) = open(cx);
+        let cx = &mut cx;
         start_capture(&view, 0, cx);
         cx.simulate_keystrokes("ctrl-m");
         assert_eq!(

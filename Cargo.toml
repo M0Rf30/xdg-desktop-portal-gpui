@@ -10,9 +10,11 @@ publish = false
 [dependencies]
 # gpui from its main branch: the fixes this portal needs are in no release yet. Bump `rev` in
 # every gpui entry here and in vendor/gpui_platform_linux/Cargo.toml together.
-gpui = { git = "https://github.com/zed-industries/gpui", rev = "084c9de8a5343bceee6ef5c39368877d31f698d2" }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "a21dcbaaf3b43de68a26070248144f332bb40ee7" }
 # Without a windowing feature gpui_platform runs headless. Wayland only: the portal never runs on X11.
-gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "084c9de8a5343bceee6ef5c39368877d31f698d2", default-features = false, features = ["wayland"] }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "a21dcbaaf3b43de68a26070248144f332bb40ee7", default-features = false, features = ["wayland"] }
+# The vendored copy below, for `last_key_press` (src/shortcuts/trigger.rs), which gpui_platform does not re-export.
+gpui_platform_linux = { git = "https://github.com/zed-industries/gpui", rev = "a21dcbaaf3b43de68a26070248144f332bb40ee7", default-features = false, features = ["wayland"] }
 unicode-segmentation = "1"
 zbus = "6.6"
 futures = "0.3.34"
@@ -53,9 +55,9 @@ pipewire = { version = "0.10", features = ["v0_3_41"] }
 uuid = { version = "1", features = ["v5"] }
 
 [dev-dependencies]
-gpui = { git = "https://github.com/zed-industries/gpui", rev = "084c9de8a5343bceee6ef5c39368877d31f698d2", features = ["test-support"] }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "a21dcbaaf3b43de68a26070248144f332bb40ee7", features = ["test-support"] }
 # `CosmicTextSystem`, gpui's real text shaping on Linux, for the input tests that need bidi glyph positions.
-gpui_renderer_wgpu = { git = "https://github.com/zed-industries/gpui", rev = "084c9de8a5343bceee6ef5c39368877d31f698d2" }
+gpui_renderer_wgpu = { git = "https://github.com/zed-industries/gpui", rev = "a21dcbaaf3b43de68a26070248144f332bb40ee7" }
 # `try_load_locales`, to read locales/*.yml in the tests the way the `i18n!` macro does.
 rust-i18n = { version = "4.2.4", features = ["load-path"] }
 # `p2p`, to talk to the portal's objects over a socket pair in the tests, without a bus.
@@ -73,11 +75,15 @@ khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42
 
 # A local copy of gpui_platform_linux from the same gpui commit, changed for memory and size
 # (diff against upstream: the MAX_THREADS clamp in src/linux/dispatcher.rs, plus the optional
-# `credentials` and `system-notifications` features left off). Drop it when gpui has equivalents:
-# - Worker thread count (GPUI_BACKGROUND_THREADS) and optional oo7/notify-rust: branches
+# `system-notifications` feature left off), for key capture (`last_key_press`, the unmodified
+# keysym of a press, which gpui's Keystroke loses), and so that the Enter that closed one dialog
+# does not repeat into the next and confirm it (`drop_window` in src/linux/wayland/client.rs).
+# Drop it when gpui has equivalents:
+# - Worker thread count (GPUI_BACKGROUND_THREADS) and optional notify-rust: branches
 #   background-thread-count and optional-keyring-notifications on
 #   https://github.com/M0Rf30/gpui, to be proposed in a GitHub Discussion first, as
-#   CONTRIBUTING.md asks for features.
+#   CONTRIBUTING.md asks for features. The Secret Service client (oo7) is optional upstream
+#   already: gpui_platform's `keyring` feature, off here.
 # - Releasing the GPU context with no window (https://github.com/zed-industries/gpui/issues/375)
 #   needs no patch: src/memory.rs puts gpui in headless mode with the public
 #   App::request_windowing, which drops the display connection and the context.

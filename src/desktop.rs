@@ -1,11 +1,13 @@
 //! Desktop entries: names and icons of apps by desktop ID, and launching them.
 
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
 use freedesktop_desktop_entry::{DesktopEntry, default_paths, get_languages_from_env};
+use gpui::ImageDecoder as _;
 
 mod icon_theme;
 
@@ -85,8 +87,12 @@ pub fn icon_path(name: &str, size: u16) -> Option<PathBuf> {
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| {
-                gpui::Img::extensions()
+                // The decoder `img` uses unless the application installs another; it draws SVG
+                // itself.
+                gpui::DefaultImageDecoder
+                    .extensions()
                     .iter()
+                    .chain(&["svg"])
                     .any(|known| known.eq_ignore_ascii_case(extension))
             });
         return (drawable && path.is_file()).then(|| path.to_path_buf());
@@ -137,6 +143,19 @@ pub fn launch(id: &str, uris: &[&str], activation_token: Option<&str>) -> std::i
             },
         )?;
     }
+    run(bare, &entry, &args, activation_token)
+}
+
+/// Runs `args`, the non-empty command line of the app `id` with the desktop entry `entry`: in
+/// a transient systemd scope when there is `systemd-run`, else directly, in the entry's
+/// `Path`, with `activation_token` for focus.
+pub fn run(
+    id: &str,
+    entry: &DesktopEntry,
+    args: &[String],
+    activation_token: Option<&str>,
+) -> std::io::Result<()> {
+    let bare = id.strip_suffix(".desktop").unwrap_or(id);
     let scope = format!(
         "app-{}-{}.scope",
         bare.replace(['-', '/'], "_"),
@@ -145,32 +164,51 @@ pub fn launch(id: &str, uris: &[&str], activation_token: Option<&str>) -> std::i
                 .elapsed()
                 .map_or(0, |d| d.subsec_nanos())
     );
-    let mut command = if which("systemd-run") {
-        let mut c = Command::new("systemd-run");
-        c.args([
-            "--user",
-            "--scope",
-            "--quiet",
-            "--collect",
-            "--unit",
-            &scope,
-            "--",
-        ]);
-        c.args(&args);
-        c
-    } else {
-        let mut c = Command::new(&args[0]);
-        c.args(&args[1..]);
-        c
+    spawn_reaped(&mut command_for(
+        args,
+        which("systemd-run").then_some(scope.as_str()),
+        activation_token,
+        entry.desktop_entry("Path"),
+    ))
+}
+
+/// The command [`run`] spawns; `scope` is the systemd unit to put it in, if any.
+fn command_for(
+    args: &[String],
+    scope: Option<&str>,
+    activation_token: Option<&str>,
+    dir: Option<&str>,
+) -> Command {
+    let mut command = match scope {
+        Some(scope) => {
+            let mut c = Command::new("systemd-run");
+            c.args([
+                "--user",
+                "--scope",
+                "--quiet",
+                "--collect",
+                "--unit",
+                scope,
+                "--",
+            ]);
+            c.args(args);
+            c
+        }
+        None => {
+            let mut c = Command::new(&args[0]);
+            c.args(&args[1..]);
+            c
+        }
     };
     if let Some(token) = activation_token {
         command.env("XDG_ACTIVATION_TOKEN", token);
         command.env("DESKTOP_STARTUP_ID", token);
     }
-    if let Some(dir) = entry.desktop_entry("Path") {
+    // An empty `Path=` (KDE's menu editor writes it) is unset, as to GLib.
+    if let Some(dir) = dir.filter(|d| !d.is_empty()) {
         command.current_dir(dir);
     }
-    spawn_reaped(&mut command)
+    command
 }
 
 /// How long [`spawn_reaped`] waits to see whether the command fails right away.
@@ -179,7 +217,7 @@ const EARLY_EXIT: std::time::Duration = std::time::Duration::from_millis(250);
 /// Starts `command` with no terminal and reaps it in the background; with systemd-run the app
 /// itself is not our child. A command that exits unsuccessfully within [`EARLY_EXIT`] (a
 /// missing user manager, a bad unit, an app that dies at once) is an error.
-pub fn spawn_reaped(command: &mut Command) -> std::io::Result<()> {
+fn spawn_reaped(command: &mut Command) -> std::io::Result<()> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -205,7 +243,7 @@ fn flag(entry: &DesktopEntry, key: &str) -> bool {
 
 /// The object path of the `org.freedesktop.Application` interface of the app with the D-Bus
 /// name `name`: dots become slashes and dashes underscores, as the Desktop Entry spec says.
-fn application_path(name: &str) -> String {
+pub fn application_path(name: &str) -> String {
     format!("/{}", name.replace('.', "/").replace('-', "_"))
 }
 
@@ -297,7 +335,8 @@ fn which(program: &str) -> bool {
 }
 
 /// The default app for a MIME type or `x-scheme-handler/…`, from the `mimeapps.list` files
-/// in the spec's order (desktop-specific first, config dirs before data dirs).
+/// in the spec's order (desktop-specific first, config dirs before data dirs). With none set,
+/// an app associated with the type, as GLib falls back.
 pub fn default_for(mime: &str) -> Option<String> {
     let desktops: Vec<String> = std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()
@@ -331,7 +370,7 @@ pub fn default_for(mime: &str) -> Option<String> {
             .map(|d| Path::new(d).join("applications")),
     );
 
-    for dir in dirs {
+    for dir in &dirs {
         let names = desktops
             .iter()
             .map(|d| format!("{d}-mimeapps.list"))
@@ -345,32 +384,64 @@ pub fn default_for(mime: &str) -> Option<String> {
             }
         }
     }
-    None
+    let texts = dirs.iter().map(|dir| {
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        (read("mimeapps.list"), read("mimeinfo.cache"))
+    });
+    associated_in(texts, mime, |id| entry(id).is_some())
+}
+
+/// The desktop IDs listed for `mime` in the group `group` of `text`.
+fn listed<'a>(text: &'a str, group: &'a str, mime: &'a str) -> impl Iterator<Item = &'a str> {
+    let mut in_group = false;
+    text.lines()
+        .map(str::trim)
+        .filter_map(move |line| {
+            if line.starts_with('[') {
+                in_group = line == group;
+                return None;
+            }
+            let (key, value) = line.split_once('=')?;
+            (in_group && key.trim() == mime).then_some(value)
+        })
+        .flat_map(|value| value.split(';'))
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+}
+
+fn bare_id(id: &str) -> String {
+    id.strip_suffix(".desktop").unwrap_or(id).to_string()
 }
 
 /// The first installed app of `mime` in the `[Default Applications]` group of `text`.
 fn default_in(text: &str, mime: &str) -> Option<String> {
-    let mut in_defaults = false;
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_defaults = line == "[Default Applications]";
-            continue;
+    listed(text, "[Default Applications]", mime)
+        .find(|id| entry(id).is_some())
+        .map(bare_id)
+}
+
+/// The first installed app associated with `mime`. `dirs` holds the `mimeapps.list` and
+/// `mimeinfo.cache` of every directory, the most important first: an added association
+/// counts before the cache of its directory, and a removed one hides the app from that
+/// cache and from every later directory.
+fn associated_in(
+    dirs: impl IntoIterator<Item = (String, String)>,
+    mime: &str,
+    installed: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let mut removed: HashSet<String> = HashSet::new();
+    for (list, cache) in dirs {
+        let added = listed(&list, "[Added Associations]", mime)
+            .find(|id| !removed.contains(*id) && installed(id));
+        if let Some(id) = added {
+            return Some(bare_id(id));
         }
-        if !in_defaults {
-            continue;
+        removed.extend(listed(&list, "[Removed Associations]", mime).map(str::to_owned));
+        let cached =
+            listed(&cache, "[MIME Cache]", mime).find(|id| !removed.contains(*id) && installed(id));
+        if let Some(id) = cached {
+            return Some(bare_id(id));
         }
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if key.trim() != mime {
-            continue;
-        }
-        return value
-            .split(';')
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .find(|id| entry(id).is_some())
-            .map(|id| id.strip_suffix(".desktop").unwrap_or(id).to_string());
     }
     None
 }
@@ -624,6 +695,58 @@ mod tests {
         assert_eq!(application_path("org.gnome.Papers"), "/org/gnome/Papers");
         assert_eq!(application_path("org.my-app.Main"), "/org/my_app/Main");
     }
+    #[test]
+    fn without_a_default_an_associated_app_is_picked() {
+        const MIME: &str = "x-scheme-handler/mailto";
+        let pick = |dirs: &[(&str, &str)]| {
+            let dirs = dirs.iter().map(|(l, c)| (l.to_string(), c.to_string()));
+            associated_in(dirs, MIME, |id| id != "gone.desktop")
+        };
+        let cache = "[MIME Cache]\nx-scheme-handler/mailto=gone.desktop;a.desktop;b.desktop;\n";
+        assert_eq!(pick(&[("", cache)]), Some("a".into()));
+        let added = "[Added Associations]\nx-scheme-handler/mailto=gone.desktop;b.desktop;\n";
+        assert_eq!(pick(&[("", ""), (added, cache)]), Some("b".into()));
+        let removed = "[Removed Associations]\nx-scheme-handler/mailto=a.desktop;\n";
+        assert_eq!(pick(&[(removed, ""), ("", cache)]), Some("b".into()));
+        let removed_b = "[Removed Associations]\nx-scheme-handler/mailto=a.desktop;b.desktop;\n";
+        assert_eq!(pick(&[(removed_b, ""), (added, cache)]), None);
+    }
+
+    #[test]
+    fn commands_run_in_a_scope_when_there_is_one() {
+        let args = argv(&["mail", "-compose", "mailto:"]);
+        let words = |c: &Command| {
+            std::iter::once(c.get_program())
+                .chain(c.get_args())
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        let direct = command_for(&args, None, None, Some(""));
+        assert_eq!(words(&direct), args);
+        assert_eq!(direct.get_current_dir(), None);
+        assert_eq!(direct.get_envs().count(), 0);
+
+        let scoped = command_for(&args, Some("app-mail-1.scope"), Some("t"), Some("/opt"));
+        assert_eq!(
+            words(&scoped),
+            argv(&[
+                "systemd-run",
+                "--user",
+                "--scope",
+                "--quiet",
+                "--collect",
+                "--unit",
+                "app-mail-1.scope",
+                "--",
+                "mail",
+                "-compose",
+                "mailto:",
+            ])
+        );
+        assert_eq!(scoped.get_current_dir(), Some(Path::new("/opt")));
+        assert_eq!(scoped.get_envs().count(), 2);
+    }
+
     #[test]
     fn default_replaces_only_its_type() {
         let text = "[Added Associations]\ntext/plain=a.desktop;\n\n[Default Applications]\ntext/plain=b.desktop;\nimage/png=c.desktop;\n";

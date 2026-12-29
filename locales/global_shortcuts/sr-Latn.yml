@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Pritisnite tastere…"
   clash: "Isti tasteri kao „%{other}“"
   needs_modifier: "Ovom tasteru dodajte Ctrl, Alt ili Super"
-  missing_include: "niri još ne učitava datoteku sa prečicama, pa ovi tasteri neće raditi. Dodajte ovu liniju na kraj niri podešavanja:"
+  missing_include: "niri još ne učitava datoteku sa prečicama, pa ovi tasteri neće raditi. Dodajte ovu liniju na početak niri podešavanja, pre sopstvenih prečica:"
   unusual_path: "%{compositor} ne može da pokrene %{path} jer putanja sadrži razmake ili posebne znakove, pa ovi tasteri neće raditi. Instalirajte portal na putanju koja se sastoji samo od slova, cifara i znakova . _ - /."
   copy: "Kopiraj"
   copied: "Kopirano"

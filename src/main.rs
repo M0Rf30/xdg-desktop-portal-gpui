@@ -12,6 +12,7 @@ mod data_control;
 mod desktop;
 mod dialog;
 mod eis;
+mod frontend;
 mod i18n;
 mod idle_inhibit;
 mod input;

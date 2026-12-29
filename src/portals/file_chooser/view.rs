@@ -153,7 +153,7 @@ enum Prompt {
     /// Some of the files to save exist in the folder.
     ReplaceMany {
         folder: PathBuf,
-        existing: Vec<String>,
+        existing: Vec<OsString>,
     },
 }
 
@@ -206,6 +206,9 @@ pub struct Chooser {
 
     /// The name of the file to save.
     name: Entity<InputState>,
+    /// The text last put in `name` for a file that exists, and that file's own name: the
+    /// text is a lossy copy of it, and is trimmed like a typed one.
+    exact_name: Option<(String, OsString)>,
     location: Entity<InputState>,
     editing_location: bool,
     completions: Vec<Completion>,
@@ -246,19 +249,26 @@ impl Chooser {
             recent_file,
             thumbnails: thumbnail_root,
         } = setup;
+        let exact_name = spec
+            .current_file
+            .as_deref()
+            .filter(|_| spec.current_name.is_none())
+            .and_then(Path::file_name)
+            .map(|name| (name.to_string_lossy().into_owned(), name.to_owned()));
         let initial_name = spec
             .current_name
             .clone()
-            .or_else(|| {
-                let file = spec.current_file.as_deref()?;
-                Some(file.file_name()?.to_string_lossy().into_owned())
-            })
+            .or_else(|| exact_name.as_ref().map(|(shown, _)| shown.clone()))
             .unwrap_or_default();
         let name = input::new_state_with(&initial_name, cx);
         let location = input::new_state(cx);
         let subscriptions = vec![
             cx.subscribe(&name, |_, _, _: &TextChanged, cx| cx.notify()),
             cx.subscribe(&location, |this, _, _: &TextChanged, cx| {
+                // What is typed replaces what was picked before it.
+                if this.editing_location {
+                    this.clear_selection();
+                }
                 this.refresh_completions(cx);
                 cx.notify();
             }),
@@ -303,6 +313,7 @@ impl Chooser {
             typed_at: Instant::now(),
             select_after_load: None,
             name,
+            exact_name,
             location,
             editing_location: false,
             completions: Vec::new(),
@@ -366,9 +377,7 @@ impl Chooser {
     fn clear_list(&mut self) {
         self.entries.clear();
         self.rows.clear();
-        self.selected.clear();
-        self.cursor = None;
-        self.anchor = None;
+        self.clear_selection();
         self.read_error = None;
         self.error = None;
         self.prompt = None;
@@ -505,6 +514,12 @@ impl Chooser {
     /// Whether the user can pick `entry`: `SaveFiles` only picks folders.
     fn enabled(&self, entry: &Entry) -> bool {
         entry.is_dir || self.spec.mode != Mode::SaveFiles
+    }
+
+    fn clear_selection(&mut self) {
+        self.selected.clear();
+        self.cursor = None;
+        self.anchor = None;
     }
 
     fn select_row(&mut self, row: usize) {
@@ -662,9 +677,10 @@ impl Chooser {
                 .iter()
                 .map(|&i| &self.entries[i])
                 .find(|e| self.selected.contains(&e.name) && !e.is_dir)
-                .map(|e| e.label.to_string());
-            if let Some(label) = picked {
+                .map(|e| (e.label.to_string(), e.name.clone()));
+            if let Some((label, name)) = picked {
                 input::set_text(&self.name, &label, cx);
+                self.exact_name = Some((label, name));
             }
         }
         cx.notify();
@@ -775,7 +791,10 @@ impl Chooser {
             Mode::Open {
                 directory: false, ..
             } => {
-                if self.editing_location && !input::text(&self.location, cx).trim().is_empty() {
+                if self.editing_location
+                    && self.selected.is_empty()
+                    && !input::text(&self.location, cx).trim().is_empty()
+                {
                     return true;
                 }
                 self.selected_entries().next().is_some()
@@ -891,7 +910,10 @@ impl Chooser {
             }
             Mode::Save => {
                 let text = input::text(&self.name, cx);
-                let path = paths::resolve(&self.dir, text.trim(), &self.home);
+                let path = match &self.exact_name {
+                    Some((shown, name)) if *shown == text => self.dir.join(name),
+                    _ => paths::resolve(&self.dir, text.trim(), &self.home),
+                };
                 self.save_to(path, window, cx);
             }
             Mode::SaveFiles => self.accept_folder(window, cx),
@@ -909,7 +931,7 @@ impl Chooser {
             self.error = Some(t!("file_chooser.not_writable").into_owned().into());
             return cx.notify();
         }
-        let mut existing: Vec<String> = Vec::new();
+        let mut existing: Vec<OsString> = Vec::new();
         for name in &self.spec.files {
             if folder.join(name).symlink_metadata().is_ok() && !existing.contains(name) {
                 existing.push(name.clone());
@@ -1161,7 +1183,7 @@ impl Chooser {
                         .await;
                     let _ = this.update_in(cx, |this, window, cx| {
                         let loaded = png.and_then(|bytes| {
-                            let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes)
+                            let image = gpui::Image::from_bytes(gpui::ImageFormat::PNG, bytes)
                                 .to_image_data(cx.svg_renderer())
                                 .ok()?;
                             let size = image.size(0);
@@ -1251,6 +1273,7 @@ mod tests {
     use crate::{dialog, portals::file_chooser::options::Dict};
     use futures::channel::oneshot;
     use gpui::{TestAppContext, VisualTestContext};
+    use std::ffi::OsStr;
 
     /// A folder with two files, a folder and a hidden file, deleted when dropped.
     struct Folder(PathBuf);
@@ -1274,15 +1297,15 @@ mod tests {
         }
     }
 
-    fn open<'a>(
+    fn open(
         mode: Mode,
         folder: &Folder,
         edit: impl FnOnce(&mut Spec),
-        cx: &'a mut TestAppContext,
+        cx: &mut TestAppContext,
     ) -> (
         Entity<Chooser>,
         oneshot::Receiver<Answer>,
-        &'a mut VisualTestContext,
+        VisualTestContext,
     ) {
         cx.update(|cx| {
             crate::theme::init(cx);
@@ -1319,7 +1342,7 @@ mod tests {
     #[gpui::test]
     fn folders_come_first_and_hidden_files_wait_for_the_switch(cx: &mut TestAppContext) {
         let folder = Folder::new("list");
-        let (chooser, _answer, cx) = open(
+        let (chooser, _answer, mut cx) = open(
             Mode::Open {
                 multiple: false,
                 directory: false,
@@ -1328,6 +1351,7 @@ mod tests {
             |_| {},
             cx,
         );
+        let cx = &mut cx;
         assert_eq!(labels(&chooser, cx), ["sub", "a.txt", "b.png"]);
         cx.simulate_keystrokes("ctrl-h");
         assert_eq!(labels(&chooser, cx), ["sub", ".hidden", "a.txt", "b.png"]);
@@ -1336,7 +1360,7 @@ mod tests {
     #[gpui::test]
     fn keys_pick_a_file_and_enter_answers(cx: &mut TestAppContext) {
         let folder = Folder::new("pick");
-        let (_, mut answer, cx) = open(
+        let (_, mut answer, mut cx) = open(
             Mode::Open {
                 multiple: true,
                 directory: false,
@@ -1345,6 +1369,7 @@ mod tests {
             |_| {},
             cx,
         );
+        let cx = &mut cx;
         // Down twice: the folder, then a.txt; shift-down adds b.png.
         cx.simulate_keystrokes("down down shift-down enter");
         let answer = answer.try_recv().unwrap().expect("answered");
@@ -1358,7 +1383,7 @@ mod tests {
     #[gpui::test]
     fn typing_jumps_to_a_name_and_enter_on_a_folder_goes_in(cx: &mut TestAppContext) {
         let folder = Folder::new("ahead");
-        let (chooser, mut answer, cx) = open(
+        let (chooser, mut answer, mut cx) = open(
             Mode::Open {
                 multiple: false,
                 directory: false,
@@ -1367,6 +1392,7 @@ mod tests {
             |_| {},
             cx,
         );
+        let cx = &mut cx;
         cx.simulate_input("su");
         cx.simulate_keystrokes("enter");
         assert_eq!(
@@ -1379,7 +1405,7 @@ mod tests {
     #[gpui::test]
     fn a_filter_hides_other_files(cx: &mut TestAppContext) {
         let folder = Folder::new("filter");
-        let (chooser, _answer, cx) = open(
+        let (chooser, _answer, mut cx) = open(
             Mode::Open {
                 multiple: false,
                 directory: false,
@@ -1393,18 +1419,20 @@ mod tests {
             },
             cx,
         );
+        let cx = &mut cx;
         assert_eq!(labels(&chooser, cx), ["sub", "b.png"]);
     }
 
     #[gpui::test]
     fn saving_over_a_file_asks_first(cx: &mut TestAppContext) {
         let folder = Folder::new("save");
-        let (chooser, mut answer, cx) = open(
+        let (chooser, mut answer, mut cx) = open(
             Mode::Save,
             &folder,
             |spec| spec.current_name = Some("a.txt".into()),
             cx,
         );
+        let cx = &mut cx;
         cx.simulate_keystrokes("enter");
         assert!(chooser.read_with(cx, |c, _| c.prompt.is_some()));
         assert!(answer.try_recv().unwrap().is_none());
@@ -1414,9 +1442,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn escape_closes_the_location_field_before_the_dialog(cx: &mut TestAppContext) {
-        let folder = Folder::new("escape");
-        let (chooser, mut answer, cx) = open(
+    fn the_location_field_and_the_selection_do_not_answer_for_each_other(cx: &mut TestAppContext) {
+        let folder = Folder::new("location");
+        let (chooser, mut answer, mut cx) = open(
             Mode::Open {
                 multiple: false,
                 directory: false,
@@ -1425,6 +1453,57 @@ mod tests {
             |_| {},
             cx,
         );
+        let cx = &mut cx;
+        // a.txt is picked, then another path is typed.
+        cx.simulate_keystrokes("down down ctrl-l");
+        assert!(chooser.read_with(cx, |c, _| c.selected.is_empty()));
+        // A folder clicked while the field shows is no file to open.
+        chooser.update_in(cx, |c, window, cx| {
+            c.click_row(0, Modifiers::default(), window, cx);
+            c.accept(window, cx);
+        });
+        assert!(answer.try_recv().unwrap().is_none());
+        cx.simulate_keystrokes("ctrl-l");
+        cx.simulate_input("b.png");
+        chooser.update_in(cx, |c, window, cx| c.accept(window, cx));
+        let answer = answer.try_recv().unwrap().expect("answered");
+        assert_eq!(answer.paths, [folder.0.join("b.png")]);
+    }
+
+    #[gpui::test]
+    fn saving_over_a_picked_file_keeps_its_name_byte_for_byte(cx: &mut TestAppContext) {
+        let folder = Folder::new("bytes");
+        // Not UTF-8, and with the spaces a typed name would lose.
+        let name = OsStr::from_bytes(b" caf\xe9.txt ");
+        std::fs::write(folder.0.join(name), "x").unwrap();
+        let (chooser, mut answer, mut cx) = open(Mode::Save, &folder, |_| {}, cx);
+        let cx = &mut cx;
+        chooser.update(cx, |c, cx| {
+            let row = c.row_of(&name.to_owned()).expect("listed");
+            c.select_row(row);
+            c.after_selection_change(cx);
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        assert!(chooser.read_with(cx, |c, _| c.prompt.is_some()));
+        cx.simulate_keystrokes("enter");
+        let answer = answer.try_recv().unwrap().expect("answered");
+        assert_eq!(answer.paths, [folder.0.join(name)]);
+    }
+
+    #[gpui::test]
+    fn escape_closes_the_location_field_before_the_dialog(cx: &mut TestAppContext) {
+        let folder = Folder::new("escape");
+        let (chooser, mut answer, mut cx) = open(
+            Mode::Open {
+                multiple: false,
+                directory: false,
+            },
+            &folder,
+            |_| {},
+            cx,
+        );
+        let cx = &mut cx;
         cx.simulate_keystrokes("ctrl-l");
         assert!(chooser.read_with(cx, |c, _| c.editing_location));
         cx.simulate_keystrokes("escape");
@@ -1435,12 +1514,13 @@ mod tests {
     #[gpui::test]
     fn save_files_keeps_both_when_names_are_taken(cx: &mut TestAppContext) {
         let folder = Folder::new("many");
-        let (chooser, mut answer, cx) = open(
+        let (chooser, mut answer, mut cx) = open(
             Mode::SaveFiles,
             &folder,
             |spec| spec.files = vec!["a.txt".into(), "new.txt".into()],
             cx,
         );
+        let cx = &mut cx;
         cx.simulate_keystrokes("enter");
         let prompt_shown = chooser.read_with(cx, |c, _| {
             matches!(c.prompt, Some(Prompt::ReplaceMany { .. }))
@@ -1475,7 +1555,7 @@ mod tests {
             ),
         )
         .unwrap();
-        let (chooser, mut answer, cx) = open(
+        let (chooser, mut answer, mut cx) = open(
             Mode::Open {
                 multiple: false,
                 directory: false,
@@ -1489,6 +1569,7 @@ mod tests {
             },
             cx,
         );
+        let cx = &mut cx;
         chooser.update(cx, |c, cx| c.show_recent(cx));
         cx.run_until_parked();
         // Only what exists, and what the filter lets through.
@@ -1502,7 +1583,7 @@ mod tests {
     #[gpui::test]
     fn left_and_right_move_through_the_grid_and_do_nothing_in_a_list(cx: &mut TestAppContext) {
         let folder = Folder::new("grid");
-        let (chooser, _answer, cx) = open(
+        let (chooser, _answer, mut cx) = open(
             Mode::Open {
                 multiple: false,
                 directory: false,
@@ -1511,6 +1592,7 @@ mod tests {
             |_| {},
             cx,
         );
+        let cx = &mut cx;
         let selected = |cx: &VisualTestContext| {
             chooser.read_with(cx, |c, _| {
                 let mut names: Vec<String> = c

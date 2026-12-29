@@ -140,6 +140,20 @@ impl Keymap {
     pub fn size(&self) -> u32 {
         self.size
     }
+
+    /// Whether `other` holds the same text. Compositors send the keymap again without it
+    /// having changed: wlroots does each time the seat switches keyboards, our virtual one
+    /// included.
+    pub fn same_text(&self, other: &Keymap) -> bool {
+        self.size == other.size && matches!((self.text(), other.text()), (Ok(a), Ok(b)) if a == b)
+    }
+
+    /// The bytes of the file, read at an offset so that the descriptor can still be handed on.
+    fn text(&self) -> std::io::Result<Vec<u8>> {
+        let mut text = vec![0; self.size as usize];
+        File::from(self.fd.try_clone()?).read_exact_at(&mut text, 0)?;
+        Ok(text)
+    }
 }
 
 /// Told about each new keymap; returns `false` once it is no longer interested.
@@ -445,7 +459,9 @@ impl Keyboard {
 
     /// What the compositor should believe the modifiers are now.
     fn wanted(&self) -> Mods {
-        let extra = self.held_syms.iter().rev().find_map(|s| s.extra);
+        // Only the newest keysym's: what an older one still held needed would change what the
+        // newer one types.
+        let extra = self.held_syms.last().and_then(|s| s.extra);
         Mods {
             depressed: self.state.serialize_mods(xkb::STATE_MODS_DEPRESSED)
                 | extra.map_or(0, |e| e.mods),
@@ -680,13 +696,24 @@ impl Wl {
     }
 
     /// Loads the compositor's keymap and gives it to the virtual keyboard, replacing the
-    /// previous one (a layout change).
+    /// previous one (a layout change). The keymap in use, sent again, changes nothing: what
+    /// is held stays held.
     fn set_keymap(&mut self, fd: OwnedFd, size: u32) {
         let Some(device) = &mut self.keyboard else {
             return;
         };
-        let keymap = match read_keymap(&self.context, &fd, size) {
-            Ok(keymap) => keymap,
+        let keymap = Keymap::new(fd, size);
+        let current = self
+            .keymaps
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .current
+            .clone();
+        if current.is_some_and(|current| current.same_text(&keymap)) {
+            return;
+        }
+        let compiled = match read_keymap(&self.context, &keymap) {
+            Ok(compiled) => compiled,
             Err(e) => {
                 log::warn!("cannot use the compositor's keymap: {e}");
                 return;
@@ -699,13 +726,12 @@ impl Wl {
         // XKB_V1 text, the only format `wl_keyboard` has.
         device
             .virtual_keyboard
-            .keymap(wl_keyboard::KeymapFormat::XkbV1 as u32, fd.as_fd(), size);
-        device.keys = Some(Keyboard::new(keymap));
-        let keymap = Arc::new(Keymap::new(fd, size));
+            .keymap(wl_keyboard::KeymapFormat::XkbV1 as u32, keymap.fd(), size);
+        device.keys = Some(Keyboard::new(compiled));
         self.keymaps
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .publish(keymap);
+            .publish(Arc::new(keymap));
     }
 
     fn apply(&mut self, command: Command) {
@@ -901,15 +927,10 @@ fn send(keyboard: &ZwpVirtualKeyboardV1, started: Instant, out: Vec<Out>) {
     }
 }
 
-/// Compiles the keymap text behind `fd` (`size` bytes, NUL-terminated). Read at an offset, so
-/// the descriptor can still be handed on.
-fn read_keymap(context: &xkb::Context, fd: &OwnedFd, size: u32) -> Result<xkb::Keymap, Error> {
-    let file = File::from(
-        fd.try_clone()
-            .map_err(|e| error("cannot duplicate the keymap", e))?,
-    );
-    let mut text = vec![0; size as usize];
-    file.read_exact_at(&mut text, 0)
+/// Compiles the text of `keymap`, which is NUL-terminated.
+fn read_keymap(context: &xkb::Context, keymap: &Keymap) -> Result<xkb::Keymap, Error> {
+    let mut text = keymap
+        .text()
         .map_err(|e| error("cannot read the keymap", e))?;
     while text.last() == Some(&0) {
         text.pop();
@@ -1210,6 +1231,7 @@ xkb_keymap {
     const KEY_LEFTCTRL: u32 = 29;
     const KEY_RIGHTALT: u32 = 100;
     const KEY_CAPSLOCK: u32 = 58;
+    const KEY_Q: u32 = 16;
     const KEY_Z: u32 = 44;
 
     fn keyboard() -> Keyboard {
@@ -1359,6 +1381,38 @@ xkb_keymap {
         // A letter typed by keysym now needs no Shift, and the lock goes on being sent.
         assert_eq!(k.keysym(sym("A"), true), Some(vec![key(KEY_A, true)]));
         assert_eq!(k.sent.locked, LOCK);
+    }
+
+    #[test]
+    fn only_the_newest_keysyms_modifiers_apply() {
+        let mut k = keyboard();
+        k.keysym(sym("A"), true);
+        // Typed before `A` is let go: no Shift for it.
+        assert_eq!(
+            k.keysym(sym("q"), true),
+            Some(vec![mods(0, 0), key(KEY_Q, true)])
+        );
+        assert_eq!(
+            k.keysym(sym("q"), false),
+            Some(vec![key(KEY_Q, false), mods(SHIFT, 0)])
+        );
+    }
+
+    #[test]
+    fn a_keymap_sent_again_is_the_same_keymap() {
+        let keymap = |text: &str| {
+            let fd =
+                nix::sys::memfd::memfd_create(c"test-keymap", nix::sys::memfd::MFdFlags::empty())
+                    .expect("memfd works");
+            File::from(fd.try_clone().expect("a duplicate"))
+                .write_all_at(text.as_bytes(), 0)
+                .expect("the keymap is written");
+            Keymap::new(fd, text.len() as u32)
+        };
+        let first = keymap("xkb one");
+        assert!(first.same_text(&keymap("xkb one")));
+        assert!(!first.same_text(&keymap("xkb two")));
+        assert!(!first.same_text(&keymap("xkb one and more")));
     }
 
     #[test]

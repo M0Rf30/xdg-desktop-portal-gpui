@@ -9,12 +9,12 @@
 use std::{ops::Range, time::Duration};
 
 use gpui::{
-    App, AppContext, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Element, ElementId,
-    ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
-    GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement, KeyBinding,
-    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement,
-    Pixels, Point, RenderOnce, ShapedLine, SharedString, Style, Styled, TextAlign, TextRun,
-    UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, px, relative, size,
+    App, AppContext, Bounds, ClipboardItem, ClipboardKind, ContentMask, Context, CursorStyle,
+    Element, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle,
+    Focusable, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement,
+    KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad,
+    ParentElement, Pixels, Point, RenderOnce, ShapedLine, SharedString, Style, Styled, TextAlign,
+    TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, px, relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -45,7 +45,6 @@ actions!(
         Paste,
         Undo,
         Redo,
-        ShowCharacterPalette,
     ]
 );
 
@@ -85,7 +84,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-z", Redo, ctx),
         // The field's own Escape would only blur it; in a dialog it cancels, like everywhere else.
         KeyBinding::new("escape", crate::dialog::Cancel, ctx),
-        KeyBinding::new("ctrl-space", ShowCharacterPalette, ctx),
     ]);
 }
 
@@ -454,19 +452,13 @@ impl InputState {
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        if let Some(text) = cx
+            .read_clipboard(ClipboardKind::Standard)
+            .and_then(|item| item.text())
+        {
             let range = self.marked.clone().unwrap_or(self.selected.clone());
             self.edit(range, &single_line(&text), false, cx);
         }
-    }
-
-    fn show_character_palette(
-        &mut self,
-        _: &ShowCharacterPalette,
-        window: &mut Window,
-        _: &mut Context<Self>,
-    ) {
-        window.show_character_palette();
     }
 
     fn on_mouse_down(
@@ -511,8 +503,9 @@ impl InputState {
             return self.content.len();
         }
         let x = f32::from(position.x - bounds.left() + self.scroll_x);
+        // An edit not painted yet: offsets of the old line need not exist in the new text.
         if line.text != self.content {
-            return line.closest_index_for_x(px(x));
+            return self.cursor();
         }
         Geometry::new(line).closest_index_for_x(x)
     }
@@ -1010,7 +1003,6 @@ impl RenderOnce for Field {
             .on_action(window.listener_for(state, InputState::paste))
             .on_action(window.listener_for(state, InputState::undo))
             .on_action(window.listener_for(state, InputState::redo))
-            .on_action(window.listener_for(state, InputState::show_character_palette))
             .on_mouse_down(
                 MouseButton::Left,
                 window.listener_for(state, InputState::on_mouse_down),
@@ -1373,7 +1365,7 @@ mod tests {
         cancelled: Rc<Cell<usize>>,
     }
 
-    fn setup(cx: &mut TestAppContext) -> (Fixture, &mut VisualTestContext) {
+    fn setup(cx: &mut TestAppContext) -> (Fixture, VisualTestContext) {
         cx.update(|cx| {
             crate::theme::init(cx);
             bind_keys(cx);
@@ -1381,7 +1373,7 @@ mod tests {
         });
         let confirmed = Rc::new(Cell::new(0));
         let cancelled = Rc::new(Cell::new(0));
-        let (host, cx) = cx.add_window_view({
+        let (host, mut cx) = cx.add_window_view({
             let (confirmed, cancelled) = (confirmed.clone(), cancelled.clone());
             |_, cx| Host {
                 input: cx.new(InputState::new),
@@ -1389,8 +1381,8 @@ mod tests {
                 cancelled,
             }
         });
-        let input = host.read_with(cx, |host, _| host.input.clone());
-        input.update_in(cx, |input, window, cx| {
+        let input = host.read_with(&cx, |host, _| host.input.clone());
+        input.update_in(&mut cx, |input, window, cx| {
             window.focus(&input.focus_handle, cx)
         });
         (
@@ -1409,7 +1401,8 @@ mod tests {
 
     #[gpui::test]
     fn typing_editing_and_undo(cx: &mut TestAppContext) {
-        let (Fixture { input, .. }, cx) = setup(cx);
+        let (Fixture { input, .. }, mut cx) = setup(cx);
+        let cx = &mut cx;
         let changes = Rc::new(Cell::new(0));
         let seen = changes.clone();
         cx.update(|_, cx| {
@@ -1450,8 +1443,9 @@ mod tests {
                 confirmed,
                 cancelled,
             },
-            cx,
+            mut cx,
         ) = setup(cx);
+        let cx = &mut cx;
 
         cx.simulate_input("name");
         cx.simulate_keystrokes("ctrl-a ctrl-x");
@@ -1473,8 +1467,24 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_click_before_the_repaint_stays_inside_the_text(cx: &mut TestAppContext) {
+        let (Fixture { input, .. }, mut cx) = setup(cx);
+        let cx = &mut cx;
+        cx.simulate_input("hello world");
+        input.update_in(cx, |input, _, cx| {
+            input.emplace("é", cx);
+            let line = input.last_layout.as_ref().expect("painted");
+            assert_ne!(line.text, input.content, "not repainted yet");
+            let bounds = input.last_bounds.expect("painted");
+            let end = gpui::point(bounds.right() - px(1.0), bounds.center().y);
+            assert_eq!(input.index_for_mouse_position(end), "é".len());
+        });
+    }
+
+    #[gpui::test]
     fn one_line_only(cx: &mut TestAppContext) {
-        let (Fixture { input, .. }, cx) = setup(cx);
+        let (Fixture { input, .. }, mut cx) = setup(cx);
+        let cx = &mut cx;
         input.update_in(cx, |input, window, cx| {
             input.replace_text_in_range(None, "a\tb\r\nc", window, cx);
         });
@@ -1483,7 +1493,8 @@ mod tests {
 
     #[gpui::test]
     fn ime_composition_uses_utf16_offsets(cx: &mut TestAppContext) {
-        let (Fixture { input, .. }, cx) = setup(cx);
+        let (Fixture { input, .. }, mut cx) = setup(cx);
+        let cx = &mut cx;
         input.update_in(cx, |input, window, cx| {
             input.replace_text_in_range(None, "A🙂Z", window, cx);
             input.replace_and_mark_text_in_range(Some(1..3), "é🙂", Some(1..3), window, cx);

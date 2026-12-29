@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Tekan tombol…"
   clash: "Tombol sama dengan “%{other}”"
   needs_modifier: "Tambahkan Ctrl, Alt, atau Super pada tombol ini"
-  missing_include: "niri belum memuat berkas pintasan, sehingga tombol ini tidak akan berfungsi. Tambahkan baris ini di akhir konfigurasi niri Anda:"
+  missing_include: "niri belum memuat berkas pintasan, sehingga tombol ini tidak akan berfungsi. Tambahkan baris ini di bagian atas konfigurasi niri Anda, sebelum pintasan Anda sendiri:"
   unusual_path: "%{compositor} tidak dapat diminta menjalankan %{path}, karena namanya mengandung spasi atau karakter khusus, sehingga tombol ini tidak akan berfungsi. Pasang portal di path yang hanya terdiri dari huruf, angka, dan . _ - / saja."
   copy: "Salin"
   copied: "Tersalin"

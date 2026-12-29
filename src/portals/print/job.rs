@@ -270,15 +270,17 @@ impl Margins {
 /// The smallest and largest `scale` setting, in percent.
 const SCALE_RANGE: std::ops::RangeInclusive<f64> = 1.0..=1000.0;
 
-/// The scale typed by the user, in percent. `None` when it is not a number in range.
+/// The scale typed by the user, in whole percent: apps read the setting as an integer.
+/// `None` when it is not a number in range.
 pub fn parse_scale(text: &str) -> Option<f64> {
     text.trim()
         .parse::<f64>()
         .ok()
         .filter(|v| SCALE_RANGE.contains(v))
+        .map(f64::round)
 }
 
-/// A scale as typed: `100`, `87.5`.
+/// The `scale` setting: `100`, `88`.
 pub fn format_scale(scale: f64) -> String {
     scale.to_string()
 }
@@ -401,6 +403,16 @@ impl Job {
         }
     }
 
+    /// Forgets the page selection and order of a job whose document the app rendered after
+    /// `PreparePrint`: GTK already applied `page-ranges`, `page-set` and `reverse` to it, and
+    /// CUPS would apply them a second time. Copies and number-up stay the printer's work.
+    pub fn leave_pages_to_app(&mut self) {
+        self.pages = PagesMode::All;
+        self.ranges.clear();
+        self.extra.remove("reverse");
+        self.extra.remove("page-set");
+    }
+
     /// The arguments for `lp`, for a printer destination.
     pub fn lp_args(&self, title: &str) -> Option<Vec<String>> {
         let Destination::Printer(name) = &self.destination else {
@@ -475,7 +487,7 @@ impl Job {
             _ => None,
         };
         if let Some(q) = quality
-            && !self.options.iter().any(|o| o.name == "print-quality")
+            && !self.options.iter().any(|o| o.role == Role::Quality)
         {
             option("print-quality", q.into());
         }
@@ -547,12 +559,17 @@ pub struct PaperHint {
 }
 
 impl PaperHint {
-    pub fn matches(&self, media: &Media) -> bool {
-        if let Some(ppd) = &self.ppd
-            && ppd.eq_ignore_ascii_case(&media.value)
-        {
-            return true;
-        }
+    /// The entry of a printer's `list` this describes. Variants such as `A4.Borderless`
+    /// share the PWG name and size of the plain paper, so the PPD name is looked for first.
+    pub fn position(&self, list: &[Media]) -> Option<usize> {
+        self.ppd
+            .as_ref()
+            .and_then(|ppd| list.iter().position(|m| ppd.eq_ignore_ascii_case(&m.value)))
+            .or_else(|| list.iter().position(|m| self.resembles(m)))
+    }
+
+    /// Whether `media` has the PWG name or the size described.
+    fn resembles(&self, media: &Media) -> bool {
         if let Some(pwg) = &self.pwg {
             // GTK's short names ("iso_a4") are a prefix of the full PWG name.
             let (pwg, full) = (pwg.to_lowercase(), media.pwg.to_lowercase());
@@ -778,7 +795,7 @@ mod tests {
         j.orientation = Orientation::Landscape;
         j.duplex = Some(Duplex::Vertical);
         j.color = false;
-        j.scale = 87.5;
+        j.scale = 88.0;
         j.extra = map(&[("number-up", "2")]);
         let s = j.settings();
         assert_eq!(s["printer"], "Office_Laser");
@@ -794,7 +811,7 @@ mod tests {
         );
         assert_eq!(s["duplex"], "vertical");
         assert_eq!(s["use-color"], "false");
-        assert_eq!(s["scale"], "87.5");
+        assert_eq!(s["scale"], "88");
         assert_eq!(s["number-up"], "2");
 
         let mut all = job();
@@ -906,6 +923,26 @@ mod tests {
     }
 
     #[test]
+    fn a_prepared_document_is_not_paged_a_second_time() {
+        let mut j = job();
+        j.copies = 2;
+        j.pages = PagesMode::Ranges;
+        j.ranges = vec![(3, 5)];
+        j.extra = map(&[
+            ("number-up", "2"),
+            ("reverse", "true"),
+            ("page-set", "even"),
+        ]);
+        j.leave_pages_to_app();
+        let args = j.lp_args("t").unwrap();
+        for gone in ["page-ranges", "outputorder", "page-set"] {
+            assert!(!args.iter().any(|a| a.starts_with(gone)), "{args:?}");
+        }
+        assert!(args.contains(&"number-up=2".to_string()));
+        assert_eq!(args[3], "2");
+    }
+
+    #[test]
     fn dialog_starts_from_the_apps_settings() {
         let settings = map(&[
             ("printer", "Office_Laser"),
@@ -936,8 +973,8 @@ mod tests {
         assert!(i.extra.is_empty());
         let paper = i.paper.unwrap();
         assert_eq!(paper.size, Some((210.0, 297.0)));
-        assert!(paper.matches(&a4()));
-        assert!(!paper.matches(&Media::from_value("Letter")));
+        assert!(paper.resembles(&a4()));
+        assert!(!paper.resembles(&Media::from_value("Letter")));
     }
 
     #[test]
@@ -991,11 +1028,15 @@ mod tests {
         let args = j.lp_args("t").unwrap();
         assert!(args.contains(&"print-quality=3".to_string()));
         assert!(!args.contains(&"print-quality=5".to_string()));
+        j.options = vec![selected("cupsPrintQuality", "Draft", Role::Quality, false)];
+        let args = j.lp_args("t").unwrap();
+        assert!(args.contains(&"cupsPrintQuality=Draft".to_string()));
+        assert!(!args.iter().any(|a| a.starts_with("print-quality")));
     }
 
     #[test]
     fn scale_must_be_a_percentage_in_range() {
-        assert_eq!(parse_scale(" 87.5 "), Some(87.5));
+        assert_eq!(parse_scale(" 87.5 "), Some(88.0));
         for bad in ["", "0", "0.5", "1001", "abc", "NaN", "inf", "-5"] {
             assert_eq!(parse_scale(bad), None, "{bad:?}");
         }
@@ -1065,18 +1106,28 @@ mod tests {
             pwg: Some("na_letter".into()),
             ..PaperHint::default()
         };
-        assert!(by_pwg.matches(&Media::from_value("Letter")));
-        assert!(!by_pwg.matches(&a4()));
+        assert!(by_pwg.resembles(&Media::from_value("Letter")));
+        assert!(!by_pwg.resembles(&a4()));
         let by_ppd = PaperHint {
             ppd: Some("a4".into()),
             ..PaperHint::default()
         };
-        assert!(by_ppd.matches(&a4()));
+        assert_eq!(by_ppd.position(&[a4()]), Some(0));
+        // Either variant can be picked, in whichever order the printer lists them.
+        let list = [a4(), Media::from_value("A4.Borderless")];
+        for (i, media) in list.iter().enumerate() {
+            let hint = PaperHint {
+                ppd: Some(media.value.clone()),
+                pwg: Some(media.pwg.clone()),
+                size: media.size,
+            };
+            assert_eq!(hint.position(&list), Some(i));
+        }
         let by_size = PaperHint {
             size: Some((210.2, 296.5)),
             ..PaperHint::default()
         };
-        assert!(by_size.matches(&Media::from_value("iso_a4_210x297mm")));
+        assert!(by_size.resembles(&Media::from_value("iso_a4_210x297mm")));
     }
 
     #[test]

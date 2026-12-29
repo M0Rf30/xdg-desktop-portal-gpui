@@ -27,8 +27,8 @@ Every interface is described in [interfaces](interfaces.md).
 
 ### niri
 
-For GlobalShortcuts, include the portal's binds at the end of niri's config, so they don't
-silently override your own:
+For GlobalShortcuts, include the portal's binds at the top of niri's config, before your own
+`binds`: niri lets the later of two binds on a key win, so yours are never silently replaced.
 
 ```kdl
 include optional=true "~/.config/xdg-desktop-portal-gpui/niri-shortcuts.kdl"

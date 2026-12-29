@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Prima as teclas…"
   clash: "As mesmas teclas de “%{other}”"
   needs_modifier: "Adicione Ctrl, Alt ou Super a esta tecla"
-  missing_include: "O niri ainda não carrega o ficheiro de atalhos, por isso estas teclas não funcionarão. Adicione esta linha ao fim da configuração do niri:"
+  missing_include: "O niri ainda não carrega o ficheiro de atalhos, por isso estas teclas não funcionarão. Adicione esta linha no início da configuração do niri, antes dos seus próprios atalhos:"
   unusual_path: "Não é possível indicar ao %{compositor} que execute %{path}, porque o nome tem espaços ou carateres especiais, por isso estas teclas não funcionarão. Instale o portal num caminho composto apenas por letras, dígitos e . _ - /"
   copy: "Copiar"
   copied: "Copiado"

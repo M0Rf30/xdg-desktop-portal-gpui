@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Sakatu teklak…"
   clash: "“%{other}” laster-teklaren tekla berberak"
   needs_modifier: "Gehitu Ctrl, Alt edo Super tekla honi"
-  missing_include: "niri-k ez du oraindik laster-teklen fitxategia kargatzen, beraz tekla hauek ez dute funtzionatuko. Gehitu lerro hau zure niri konfigurazioaren amaieran:"
+  missing_include: "niri-k ez du oraindik laster-teklen fitxategia kargatzen, beraz tekla hauek ez dute funtzionatuko. Gehitu lerro hau zure niri konfigurazioaren hasieran, zure lasterbideen aurretik:"
   unusual_path: "%{compositor} ezin da %{path} exekutatzera behartu, izenak zuriuneak edo karaktere bereziak dituelako, beraz tekla hauek ez dute funtzionatuko. Instalatu atea letrek, zifrek eta . _ - / karaktereek soilik osatutako bide-izen batean."
   copy: "Kopiatu"
   copied: "Kopiatuta"

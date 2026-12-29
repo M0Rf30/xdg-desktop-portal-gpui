@@ -14,7 +14,10 @@ use std::{
     fs::{File, OpenOptions},
     hash::{BuildHasher, Hasher},
     io,
-    os::{fd::OwnedFd, unix::fs::OpenOptionsExt},
+    os::{
+        fd::OwnedFd,
+        unix::fs::{MetadataExt, OpenOptionsExt},
+    },
     path::Path,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -254,8 +257,9 @@ fn submit(job: &Job, title: &str, fd: OwnedFd) -> Result<(), String> {
 }
 
 /// Copies the document in `fd` to `path`. The dialog already warned that an existing file is
-/// replaced, so one is truncated; a new file is private (0600) and removed again when the copy
-/// fails. A file that was not created here is never deleted. Blocking.
+/// replaced, so one is truncated, unless it is the very file being read, which then already
+/// holds the document. A new file is private (0600) and removed again when the copy fails. A
+/// file that was not created here is never deleted. Blocking.
 fn write_output(path: &Path, fd: OwnedFd) -> io::Result<()> {
     let _ = nix::unistd::lseek(&fd, 0, nix::unistd::Whence::SeekSet);
     let mut source = File::from(fd);
@@ -266,10 +270,18 @@ fn write_output(path: &Path, fd: OwnedFd) -> io::Result<()> {
         .open(path)
     {
         Ok(file) => (file, true),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (
-            OpenOptions::new().write(true).truncate(true).open(path)?,
-            false,
-        ),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            let file = OpenOptions::new().write(true).open(path)?;
+            let (from, to) = (source.metadata()?, file.metadata()?);
+            if (from.dev(), from.ino()) == (to.dev(), to.ino()) {
+                return Ok(());
+            }
+            // Devices and pipes have no length to cut.
+            if to.is_file() {
+                file.set_len(0)?;
+            }
+            (file, false)
+        }
         Err(e) => return Err(e),
     };
     io::copy(&mut source, &mut out)
@@ -353,7 +365,10 @@ impl Portal {
         let ui = self.ui.clone();
         let work = async {
             let job = match prepared {
-                Some(job) => job,
+                Some(mut job) => {
+                    job.leave_pages_to_app();
+                    job
+                }
                 None => {
                     let asked = ask(
                         &ui,
@@ -443,6 +458,15 @@ mod tests {
         std::fs::write(&path, "a much longer previous content").unwrap();
         write_output(&path, source("new")).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn printing_a_file_onto_itself_keeps_it() {
+        let path = std::env::temp_dir().join(format!("xdpg-out-self-{}", std::process::id()));
+        std::fs::write(&path, "the document").unwrap();
+        write_output(&path, File::open(&path).unwrap().into()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "the document");
         std::fs::remove_file(&path).unwrap();
     }
 

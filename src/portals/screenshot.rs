@@ -47,6 +47,7 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_encode};
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant, fdo, names::BusName, proxy};
 
 use self::niri::{Niri, Shot};
+use super::screencast::{boolean, option_u32};
 use crate::{
     bridge::{Ui, unblock},
     desktop,
@@ -201,18 +202,6 @@ async fn shell_present(connection: &Connection) -> bool {
         Ok(bus) => bus.name_has_owner(name).await.unwrap_or(false),
         Err(_) => false,
     }
-}
-
-fn flag(options: &HashMap<String, OwnedVariant>, key: &str) -> Option<bool> {
-    options
-        .get(key)
-        .and_then(|v| bool::try_from(v.try_clone().ok()?).ok())
-}
-
-fn number(options: &HashMap<String, OwnedVariant>, key: &str) -> Option<u32> {
-    options
-        .get(key)
-        .and_then(|v| u32::try_from(v.try_clone().ok()?).ok())
 }
 
 /// `file://` URI of `path`: everything but unreserved characters and `/` is escaped.
@@ -445,8 +434,8 @@ impl Portal {
         parent_window: String,
         options: HashMap<String, OwnedVariant>,
     ) -> (u32, Results) {
-        let interactive = flag(&options, "interactive").unwrap_or(false);
-        let requested = number(&options, "target");
+        let interactive = boolean(&options, "interactive");
+        let requested = option_u32(&options, "target");
         let (backend, available) = self.available(connection).await;
         let env = Env {
             connection: connection.clone(),

@@ -82,7 +82,7 @@ pub struct Hyprland<S> {
     dialect: Dialect,
     /// The path of the executable as the binds spell it; `None` when it cannot be spelled.
     exe: Option<String>,
-    /// Keys the user's config binds (not in a submap).
+    /// Keys the user's config binds, in any submap.
     taken: HashSet<Key>,
     /// Keys that carry a bind of the portal's, from this or an earlier run.
     ours: HashSet<Key>,
@@ -203,7 +203,9 @@ fn keys(listing: &Value, exe: &str) -> (HashSet<Key>, HashSet<Key>) {
         let is_ours = entry["description"] == MARK || runs_exe;
         if is_ours {
             ours.insert(key);
-        } else if entry["submap"].as_str().unwrap_or_default().is_empty() {
+        } else {
+            // A submap's bind counts too: unbinding the portal's takes every bind on the key
+            // with it, whatever the submap.
             taken.insert(key);
         }
     }
@@ -470,9 +472,14 @@ mod tests {
             {"modmask": 8, "submap": "", "key": "X", "dispatcher": "exec", "arg": "/usr/bin/other --activate"},
         ]);
         let (taken, ours) = keys(&listing, EXE);
+        // The submap's key is taken too: an unbind would remove that bind.
         assert_eq!(
             taken,
-            HashSet::from([(64, "q".to_owned()), (8, "x".to_owned())])
+            HashSet::from([
+                (64, "q".to_owned()),
+                (0, "left".to_owned()),
+                (8, "x".to_owned())
+            ])
         );
         assert_eq!(
             ours,

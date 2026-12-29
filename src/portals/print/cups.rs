@@ -273,7 +273,9 @@ const STANDARD: &[Standard] = &[
     (&["A3"], "iso_a3_297x420mm", "A3", 297.0, 420.0),
     (&["A5"], "iso_a5_148x210mm", "A5", 148.0, 210.0),
     (&["A6"], "iso_a6_105x148mm", "A6", 105.0, 148.0),
-    (&["ISOB5", "B5"], "iso_b5_176x250mm", "B5", 176.0, 250.0),
+    (&["ISOB5"], "iso_b5_176x250mm", "B5", 176.0, 250.0),
+    // Plain `B5` is the Japanese size in PPD naming.
+    (&["B5"], "jis_b5_182x257mm", "B5 (JIS)", 182.0, 257.0),
     (
         &["Executive"],
         "na_executive_7.25x10.5in",
@@ -763,9 +765,17 @@ pub fn parse_options(output: &str) -> Caps {
     caps
 }
 
-/// The hardware margins per paper size a PPD declares through `*PaperDimension` and
-/// `*ImageableArea` (PostScript points, origin bottom left), in millimetres.
-fn parse_ppd_margins(mut ppd: impl BufRead) -> HashMap<String, Margins> {
+/// What a PPD says about one of its paper sizes, in millimetres.
+#[derive(Debug, PartialEq)]
+struct PpdPaper {
+    /// Portrait: width first, the shorter side.
+    size: (f64, f64),
+    margins: Option<Margins>,
+}
+
+/// The paper sizes a PPD declares through `*PaperDimension`, with the hardware margins
+/// its `*ImageableArea` leaves (both in PostScript points, origin bottom left).
+fn parse_ppd_paper(mut ppd: impl BufRead) -> HashMap<String, PpdPaper> {
     const POINT: f64 = 25.4 / 72.0;
     let mut dimensions: HashMap<String, (f64, f64)> = HashMap::new();
     let mut areas: HashMap<String, [f64; 4]> = HashMap::new();
@@ -804,20 +814,18 @@ fn parse_ppd_margins(mut ppd: impl BufRead) -> HashMap<String, Margins> {
             _ => {}
         }
     }
-    areas
+    let mm = |points: f64| (points * POINT).max(0.0);
+    dimensions
         .into_iter()
-        .filter_map(|(name, [llx, lly, urx, ury])| {
-            let (w, h) = *dimensions.get(&name)?;
-            let mm = |points: f64| (points * POINT).max(0.0);
-            Some((
-                name,
-                Margins {
-                    top: mm(h - ury),
-                    bottom: mm(lly),
-                    left: mm(llx),
-                    right: mm(w - urx),
-                },
-            ))
+        .map(|(name, (w, h))| {
+            let margins = areas.get(&name).map(|&[llx, lly, urx, ury]| Margins {
+                top: mm(h - ury),
+                bottom: mm(lly),
+                left: mm(llx),
+                right: mm(w - urx),
+            });
+            let size = normalised(mm(w), mm(h));
+            (name, PpdPaper { size, margins })
         })
         .collect()
 }
@@ -830,10 +838,10 @@ fn cups_socket() -> PathBuf {
         .unwrap_or_else(|| "/run/cups/cups.sock".into())
 }
 
-/// The hardware margins per paper size of the queue `name`, from the PPD the CUPS daemon
+/// The paper sizes and hardware margins of the queue `name`, from the PPD the CUPS daemon
 /// serves for it. The PPD files on disk are readable by the `lp` group only, the daemon
 /// hands the same document to every local user. Empty when it cannot be fetched.
-fn fetch_margins(name: &str) -> HashMap<String, Margins> {
+fn fetch_paper(name: &str) -> HashMap<String, PpdPaper> {
     // Queue names are plain; anything else would need escaping in the request line.
     if name.is_empty()
         || !name
@@ -842,7 +850,7 @@ fn fetch_margins(name: &str) -> HashMap<String, Margins> {
     {
         return HashMap::new();
     }
-    let fetch = || -> io::Result<HashMap<String, Margins>> {
+    let fetch = || -> io::Result<HashMap<String, PpdPaper>> {
         let mut stream = UnixStream::connect(cups_socket())?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         stream.set_write_timeout(Some(Duration::from_secs(5)))?;
@@ -866,10 +874,10 @@ fn fetch_margins(name: &str) -> HashMap<String, Margins> {
                 break;
             }
         }
-        Ok(parse_ppd_margins(reader))
+        Ok(parse_ppd_paper(reader))
     };
     fetch().unwrap_or_else(|e| {
-        log::debug!("no PPD margins for {name}: {e}");
+        log::debug!("no PPD for {name}: {e}");
         HashMap::new()
     })
 }
@@ -879,9 +887,14 @@ pub fn fetch_caps(name: &str) -> Caps {
     match run_localised("lpoptions", &["-p", name, "-l"]) {
         Ok(out) if out.status.success() => {
             let mut caps = parse_options(&stdout(&out));
-            let margins = fetch_margins(name);
+            let paper = fetch_paper(name);
             for media in &mut caps.media {
-                media.margins = margins.get(&media.value).copied();
+                if let Some(found) = paper.get(&media.value) {
+                    // A name the table does not know still gets its size, without which
+                    // the app cannot lay out for it.
+                    media.size = media.size.or(Some(found.size));
+                    media.margins = found.margins;
+                }
             }
             caps
         }
@@ -994,6 +1007,12 @@ printer Old disabled since Thu 10 Dec 2026 10:00:00 -
             points.size.map(|(w, h)| (w.round(), h.round())),
             Some((102.0, 152.0))
         );
+        let jis = Media::from_value("B5");
+        assert_eq!(
+            (jis.pwg.as_str(), jis.size),
+            ("jis_b5_182x257mm", Some((182.0, 257.0)))
+        );
+        assert_eq!(Media::from_value("ISOB5").size, Some((176.0, 250.0)));
         let odd = Media::from_value("Roll");
         assert_eq!((odd.size, odd.pwg.as_str()), (None, "Roll"));
     }
@@ -1181,15 +1200,19 @@ Resolution/Resolution: *Cust\u{e9}
 *PaperDimension Orphan: \"100 100\"
 *ImageableArea Broken: \"1 2 3\"
 ";
-        let margins = parse_ppd_margins(ppd.as_bytes());
+        let paper = parse_ppd_paper(ppd.as_bytes());
         let close = |a: f64, b: f64| (a - b).abs() < 0.01;
-        let a4 = margins["A4"];
+        let a4 = paper["A4"].margins.unwrap();
         assert!(close(a4.left, 4.16) && close(a4.bottom, 4.30));
         assert!(close(a4.right, 4.16) && close(a4.top, 4.30));
-        let letter = margins["Letter"];
+        let letter = paper["Letter"].margins.unwrap();
         assert!(close(letter.left, 6.35) && close(letter.right, 6.35));
         assert!(close(letter.bottom, 12.7) && close(letter.top, 12.7));
-        assert_eq!(margins.len(), 2);
+        // A size without an imageable area is still a size.
+        let (w, h) = paper["Orphan"].size;
+        assert!(close(w, 35.28) && close(h, 35.28));
+        assert_eq!(paper["Orphan"].margins, None);
+        assert_eq!(paper.len(), 3);
     }
 
     /// Needs a running CUPS daemon: `XDPG_LIVE_PRINTER` names a queue with a PPD that has

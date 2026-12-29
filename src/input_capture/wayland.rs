@@ -127,6 +127,8 @@ pub(super) enum Command {
     Grant(Config),
     /// Where captured input goes from now on.
     Attach(Feed),
+    /// An EIS client has gone: a capture it was receiving is over.
+    ClientLost,
     /// The session is over: take everything down, say nothing.
     Close,
 }
@@ -394,6 +396,13 @@ impl Wl {
                 self.feed = Some(feed);
                 return;
             }
+            Command::ClientLost => {
+                // A new client may have taken its place already.
+                if self.feed.as_ref().is_some_and(|feed| !feed.alive()) {
+                    self.lost();
+                }
+                return;
+            }
             Command::Close => {
                 let effects = self.machine.close();
                 self.run(effects);
@@ -654,7 +663,8 @@ impl Wl {
         }
     }
 
-    /// The compositor ended the capture on its own.
+    /// The capture cannot go on, through no request of the app's: the compositor ended it,
+    /// or the app's EIS client has gone.
     fn lost(&mut self) {
         let effects = self.machine.lost();
         self.run(effects);
@@ -787,6 +797,11 @@ impl Wl {
     fn set_keymap(&mut self, fd: OwnedFd, size: u32) {
         log::debug!("the compositor's keymap is {size} bytes");
         let keymap = Arc::new(Keymap::new(fd, size));
+        // Sent again each time the seat switches keyboards: the app's keyboard is not made
+        // anew for that, in the middle of a capture.
+        if self.keymap.get().is_some_and(|old| old.same_text(&keymap)) {
+            return;
+        }
         self.keymap.set(keymap.clone());
         if let Some(feed) = &self.feed {
             feed.keymap(keymap);

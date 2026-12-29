@@ -11,6 +11,7 @@
 //! dropped.
 
 use gpui::Keystroke;
+use gpui_platform_linux::KeyPress;
 use xkbcommon::xkb;
 
 /// What must be held with the key.
@@ -101,9 +102,13 @@ const ALIASES: &[(&str, &str)] = &[
     ("pageup", "Page_Up"),
     ("next", "Page_Down"),
     ("pagedown", "Page_Down"),
+    ("kp_page_up", "KP_Prior"),
+    ("kp_page_down", "KP_Next"),
     ("back", "XF86Back"),
     ("forward", "XF86Forward"),
     ("sysrq", "Print"),
+    // What Shift+Tab types on the same key.
+    ("iso_left_tab", "Tab"),
 ];
 
 /// Punctuation as its keysym name; gpui reports the character itself.
@@ -150,7 +155,7 @@ const MODIFIER_KEYS: &[&str] = &[
 ];
 
 /// The spelling of `name` that both XDG and niri use.
-fn canonical_key(name: &str) -> String {
+pub(super) fn canonical_key(name: &str) -> String {
     let mut chars = name.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
         if c.is_ascii_alphanumeric() {
@@ -237,6 +242,22 @@ fn key_label(key: &str) -> Option<&'static str> {
     })
 }
 
+/// gpui's guess of a US key without Shift: it guesses the shifted symbol while Shift is held.
+fn unshifted(key: &str) -> &str {
+    match key {
+        ":" => ";",
+        "\"" => "'",
+        "~" => "`",
+        "|" => "\\",
+        "<" => ",",
+        ">" => ".",
+        "?" => "/",
+        "{" => "[",
+        "}" => "]",
+        _ => key,
+    }
+}
+
 fn modifier(name: &str, into: &mut Modifiers) -> bool {
     match name.to_ascii_lowercase().as_str() {
         "ctrl" | "control" => into.ctrl = true,
@@ -263,10 +284,42 @@ impl Trigger {
         if !parts.into_iter().all(|m| modifier(m, &mut modifiers)) {
             return None;
         }
+        Self::of(modifiers, key)
+    }
+
+    /// The trigger of `key`, in any spelling [`canonical_key`] reads, when a bind can carry it.
+    fn of(modifiers: Modifiers, key: &str) -> Option<Self> {
         Some(Self {
             modifiers,
             key: valid_key(canonical_key(key))?,
         })
+    }
+
+    /// The trigger of a key pressed in a capture field. A compositor matches a bind against the
+    /// key as the layout names it without modifiers, plus the modifiers held, so that comes
+    /// from `press`; `keystroke` alone would bind `CTRL+exclam` for Ctrl+Shift+1. Without a
+    /// `press` (simulated keystrokes) it is all there is.
+    pub fn from_press(press: Option<KeyPress>, keystroke: &Keystroke) -> Option<Self> {
+        let Some(press) = press.filter(|p| p.keysym != 0) else {
+            return Self::from_keystroke(keystroke);
+        };
+        let sym = xkb::Keysym::new(press.keysym);
+        // Compositors match the key of a non-Latin layout by what it types on a Latin one,
+        // which is gpui's one-character guess of the US key.
+        let foreign = char::from_u32(xkb::keysym_to_utf32(sym)).is_some_and(|c| c >= '\u{250}');
+        let key = if foreign && keystroke.key.len() == 1 {
+            unshifted(&keystroke.key).to_owned()
+        } else {
+            xkb::keysym_get_name(sym)
+        };
+        let m = &keystroke.modifiers;
+        let modifiers = Modifiers {
+            ctrl: m.control,
+            alt: m.alt,
+            shift: press.shift,
+            logo: m.platform,
+        };
+        Self::of(modifiers, &key)
     }
 
     /// The trigger of a key press as gpui reports it; `None` for a modifier pressed alone and
@@ -276,15 +329,13 @@ impl Trigger {
             return None;
         }
         let m = &keystroke.modifiers;
-        Some(Self {
-            modifiers: Modifiers {
-                ctrl: m.control,
-                alt: m.alt,
-                shift: m.shift,
-                logo: m.platform,
-            },
-            key: valid_key(canonical_key(&keystroke.key))?,
-        })
+        let modifiers = Modifiers {
+            ctrl: m.control,
+            alt: m.alt,
+            shift: m.shift,
+            logo: m.platform,
+        };
+        Self::of(modifiers, &keystroke.key)
     }
 
     /// Whether the trigger can be grabbed without breaking typing: a letter, digit or
@@ -689,6 +740,47 @@ mod tests {
             ..Keystroke::default()
         };
         assert_eq!(Trigger::from_keystroke(&lone_modifier), None);
+    }
+
+    #[test]
+    fn a_press_binds_the_key_itself_not_what_it_typed() {
+        let bound = |name: &str, shift: bool, typed: &str| {
+            let press = KeyPress {
+                keysym: xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS).raw(),
+                shift,
+            };
+            let keystroke = Keystroke {
+                modifiers: gpui::Modifiers {
+                    control: true,
+                    ..Default::default()
+                },
+                key: typed.into(),
+                key_char: None,
+            };
+            Trigger::from_press(Some(press), &keystroke).map(|t| t.xdg())
+        };
+        let cases = [
+            // gpui drops Shift for symbols.
+            ("1", true, "!", "CTRL+SHIFT+1"),
+            ("slash", true, "?", "CTRL+SHIFT+slash"),
+            // It strips `KP_` and guesses US positions.
+            ("KP_End", false, "1", "CTRL+KP_End"),
+            ("udiaeresis", false, "[", "CTRL+udiaeresis"),
+            // A non-Latin layout binds the Latin key at that position.
+            ("Cyrillic_ya", false, "z", "CTRL+z"),
+            ("Cyrillic_zhe", true, ":", "CTRL+SHIFT+semicolon"),
+            // The names these keys had before.
+            ("ISO_Left_Tab", true, "tab", "CTRL+SHIFT+Tab"),
+            ("Prior", false, "pageup", "CTRL+Page_Up"),
+            ("Next", false, "pagedown", "CTRL+Page_Down"),
+        ];
+        for (name, shift, typed, expected) in cases {
+            assert_eq!(
+                bound(name, shift, typed).as_deref(),
+                Some(expected),
+                "{name}"
+            );
+        }
     }
 
     #[test]

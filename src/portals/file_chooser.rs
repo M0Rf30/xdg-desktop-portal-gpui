@@ -15,7 +15,7 @@ mod mime;
 mod mounts;
 mod options;
 pub(crate) mod paths;
-mod places;
+pub(super) mod places;
 mod recent;
 mod thumbnails;
 mod view;

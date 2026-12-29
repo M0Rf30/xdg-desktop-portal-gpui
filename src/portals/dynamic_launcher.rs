@@ -91,16 +91,16 @@ fn icon_image(icon: &Variant<'_>) -> Option<Arc<Image>> {
 /// The format of encoded image `bytes` by their signature.
 fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Some(ImageFormat::Png);
+        return Some(ImageFormat::PNG);
     }
     if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-        return Some(ImageFormat::Jpeg);
+        return Some(ImageFormat::JPEG);
     }
     let head = &bytes[..bytes.len().min(512)];
     let head = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
     let head = head.trim_ascii_start();
     (head.starts_with(b"<?xml") || head.starts_with(b"<svg") || head.starts_with(b"<!--"))
-        .then_some(ImageFormat::Svg)
+        .then_some(ImageFormat::SVG)
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.DynamicLauncher")]
@@ -376,17 +376,17 @@ mod tests {
     fn image_formats_are_told_by_signature() {
         assert_eq!(
             image_format(b"\x89PNG\r\n\x1a\n...."),
-            Some(ImageFormat::Png)
+            Some(ImageFormat::PNG)
         );
         assert_eq!(
             image_format(&[0xff, 0xd8, 0xff, 0xe0]),
-            Some(ImageFormat::Jpeg)
+            Some(ImageFormat::JPEG)
         );
         assert_eq!(
             image_format(b"\n  <?xml version=\"1.0\"?><svg/>"),
-            Some(ImageFormat::Svg)
+            Some(ImageFormat::SVG)
         );
-        assert_eq!(image_format(b"<svg xmlns=\"\"/>"), Some(ImageFormat::Svg));
+        assert_eq!(image_format(b"<svg xmlns=\"\"/>"), Some(ImageFormat::SVG));
         assert_eq!(image_format(b"GIF89a"), None);
         assert_eq!(image_format(b""), None);
     }

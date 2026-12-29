@@ -19,7 +19,9 @@
 use std::{cell::Cell, sync::Arc, time::Duration};
 
 use futures::lock::{Mutex, OwnedMutexGuard};
-use gpui::{App, AsyncApp, ClipboardItem, Global, GraphicalEnvironment, WindowingRequest};
+use gpui::{
+    App, AsyncApp, ClipboardItem, ClipboardKind, Global, GraphicalEnvironment, WindowingRequest,
+};
 
 use crate::dialog;
 
@@ -65,7 +67,7 @@ pub async fn connect(cx: &AsyncApp) -> Result<Connected, String> {
 /// Writes `item` to the clipboard and keeps the display connection from now on.
 pub fn copy(item: ClipboardItem, cx: &mut App) {
     cx.default_global::<State>().copied.set(true);
-    cx.write_to_clipboard(item);
+    cx.write_clipboard(ClipboardKind::Standard, item);
 }
 
 /// Releases the display and trims the heap [`GRACE`] after the last window closes; call once

@@ -51,13 +51,13 @@ use futures::{
 };
 use zbus::{
     Connection, ObjectPath, ObjectServer, OwnedObjectPath, OwnedVariant, Structure, Variant, fdo,
-    object_server::SignalEmitter,
+    message::Header, object_server::SignalEmitter,
 };
 
 use crate::{
     OBJECT_PATH,
     bridge::{Ui, unblock},
-    desktop, dialog,
+    desktop, dialog, frontend,
     input_capture::{
         self, Capturer, Event,
         eis::{self, Config},
@@ -493,9 +493,11 @@ fn ok() -> Response {
 impl Portal {
     /// Version 1: asks the user and starts the session in one call.
     #[zbus(out_args("response", "results"))]
+    #[allow(clippy::too_many_arguments)]
     async fn create_session(
         &self,
         #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
         handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         app_id: String,
@@ -518,6 +520,7 @@ impl Portal {
                 log::warn!("cannot start input capture: {e}");
                 return request::failed();
             }
+            frontend::owns(&bus, &header, &session_handle, frontend::Kind::Session).await;
             let mut results = Results::new();
             results.insert("capabilities".into(), wire(granted));
             (request::SUCCESS, results)
@@ -529,6 +532,7 @@ impl Portal {
     async fn create_session2(
         &self,
         #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
         session_handle: OwnedObjectPath,
         _app_id: String,
         _options: Dict,
@@ -545,6 +549,13 @@ impl Portal {
                 log::warn!("cannot create an input capture session: {e}");
                 fdo::Error::Failed("Cannot create the session".into())
             })?;
+        frontend::owns(
+            connection,
+            &header,
+            &session_handle,
+            frontend::Kind::Session,
+        )
+        .await;
         Ok(Results::new())
     }
 
@@ -803,6 +814,7 @@ struct Session {
 #[zbus::interface(name = "org.freedesktop.impl.portal.Session")]
 impl Session {
     async fn close(&self, #[zbus(object_server)] server: &ObjectServer) {
+        frontend::forget(&self.handle);
         let state = lock(&self.sessions).remove(&self.handle);
         if let Err(e) = server.remove::<Self, _>(&self.handle).await {
             log::debug!("session {} already gone: {e}", self.handle);

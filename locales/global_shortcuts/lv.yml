@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Nospiediet taustiņus…"
   clash: "Tie paši taustiņi kā „%{other}“"
   needs_modifier: "Pievienojiet šim taustiņam Ctrl, Alt vai Super"
-  missing_include: "niri vēl neielādē īsinājumtaustiņu failu, tāpēc šie taustiņi nedarbosies. Pievienojiet šo rindu savas niri konfigurācijas beigās:"
+  missing_include: "niri vēl neielādē īsinājumtaustiņu failu, tāpēc šie taustiņi nedarbosies. Pievienojiet šo rindu savas niri konfigurācijas sākumā, pirms saviem īsinājumtaustiņiem:"
   unusual_path: "%{compositor} nevar likt palaist %{path}, jo tā nosaukumā ir atstarpes vai speciālās rakstzīmes, tāpēc šie taustiņi nedarbosies. Instalējiet portālu ceļā, kas sastāv tikai no burtiem, cipariem un . _ - / ."
   copy: "Kopēt"
   copied: "Nokopēts"

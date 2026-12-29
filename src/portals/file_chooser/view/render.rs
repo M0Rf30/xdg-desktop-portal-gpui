@@ -834,7 +834,7 @@ impl Chooser {
             .files
             .iter()
             .take(SHOWN)
-            .cloned()
+            .map(|name| name.to_string_lossy())
             .collect::<Vec<_>>()
             .join(", ");
         let more = self.spec.files.len().saturating_sub(SHOWN);
@@ -1082,7 +1082,7 @@ impl Chooser {
                 let names = existing
                     .iter()
                     .take(5)
-                    .cloned()
+                    .map(|name| name.to_string_lossy())
                     .collect::<Vec<_>>()
                     .join(", ");
                 let names = if existing.len() > 5 {

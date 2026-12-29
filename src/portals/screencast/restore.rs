@@ -195,8 +195,9 @@ fn find_window<'a>(
     (close || candidates.len() == 1).then_some(best)
 }
 
-/// The sources a remembered selection stands for now; `None` when any is gone, or the
-/// request no longer allows it, so the user is asked again.
+/// The sources a remembered selection stands for now; `None` when any is gone or cannot be
+/// told apart from another monitor, or the request no longer allows it, so the user is asked
+/// again.
 fn resolve(
     saved: &[Saved],
     select: &Selection,
@@ -211,7 +212,14 @@ fn resolve(
     for item in saved {
         let source = match item {
             Saved::Monitor { key } if select.types & MONITOR != 0 => {
-                Source::Monitor(monitors.iter().find(|m| &m.key == key)?.clone())
+                // Identical monitors can report one identity: guessing would share the
+                // wrong screen without asking.
+                let mut matches = monitors.iter().filter(|m| &m.key == key);
+                let monitor = matches.next()?;
+                if matches.next().is_some() {
+                    return None;
+                }
+                Source::Monitor(monitor.clone())
             }
             Saved::Window { app_id, title } if select.types & WINDOW != 0 => {
                 let window = find_window(app_id, title, windows, &taken)?;
@@ -426,6 +434,16 @@ mod tests {
         }];
         let resolved = resolve(&saved, &selection(MONITOR, false), &monitors, &[]);
         assert_eq!(resolved, Some(vec![Source::Monitor(monitors[0].clone())]));
+    }
+
+    #[test]
+    fn monitors_sharing_an_identity_mean_asking_again() {
+        let monitors = [monitor("DP-1", "k"), monitor("DP-2", "k")];
+        let saved = [Saved::Monitor { key: "k".into() }];
+        assert_eq!(
+            resolve(&saved, &selection(MONITOR, false), &monitors, &[]),
+            None
+        );
     }
 
     #[test]

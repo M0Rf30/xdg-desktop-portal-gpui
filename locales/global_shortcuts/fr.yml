@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Appuyez sur les touches…"
   clash: "Mêmes touches que « %{other} »"
   needs_modifier: "Ajoutez Ctrl, Alt ou Super à cette touche"
-  missing_include: "niri ne charge pas encore le fichier des raccourcis, ces touches ne fonctionneront donc pas. Ajoutez cette ligne à la fin de votre configuration niri :"
+  missing_include: "niri ne charge pas encore le fichier des raccourcis, ces touches ne fonctionneront donc pas. Ajoutez cette ligne au début de votre configuration niri, avant vos propres raccourcis :"
   unusual_path: "%{compositor} ne peut pas être configuré pour exécuter %{path}, car son nom contient des espaces ou des caractères spéciaux, ces touches ne fonctionneront donc pas. Installez le portail dans un chemin composé uniquement de lettres, de chiffres et de . _ - /"
   copy: "Copier"
   copied: "Copié"

@@ -312,6 +312,20 @@ const SCREEN_MARGIN: f32 = 32.0;
 /// The smallest size a dialog is clamped to, however small the display reports itself.
 const MIN_CLAMP: (f32, f32) = (320.0, 200.0);
 
+/// The longest window title sent, in bytes. Apps choose titles, a Wayland message is at most
+/// 4096 bytes, and the compositor ends the whole connection over a longer one.
+const MAX_TITLE: usize = 1024;
+
+/// `title` cut to [`MAX_TITLE`] bytes, between two characters.
+fn clip_title(title: SharedString) -> SharedString {
+    if title.len() <= MAX_TITLE {
+        return title;
+    }
+    title[..title.floor_char_boundary(MAX_TITLE)]
+        .to_owned()
+        .into()
+}
+
 /// Starts opening the window of a dialog, which appears asynchronously. The display has to be
 /// connected, for the size of the text and the places of the displays.
 fn open_window<V, T>(
@@ -351,7 +365,7 @@ where
         let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         WindowOptions {
             titlebar: Some(TitlebarOptions {
-                title: Some(options.title),
+                title: Some(clip_title(options.title)),
                 ..Default::default()
             }),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -538,6 +552,16 @@ mod tests {
     fn a_failure_reaches_io_callers_with_its_reason() {
         let e = std::io::Error::from(Unavailable("no display".to_owned()));
         assert!(e.to_string().contains("no display"));
+    }
+
+    #[test]
+    fn a_long_title_is_cut_between_characters() {
+        assert_eq!(&*clip_title("Open".into()), "Open");
+        // Two bytes a letter after one of one: the limit falls inside a letter.
+        let long = format!("a{}", "é".repeat(4000));
+        let cut = clip_title(long.clone().into());
+        assert_eq!(cut.len(), MAX_TITLE - 1);
+        assert!(long.starts_with(&*cut));
     }
 
     #[test]

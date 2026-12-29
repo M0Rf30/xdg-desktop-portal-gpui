@@ -5,9 +5,9 @@
 //! own IPC only for what no protocol covers: niri's screenshot actions and window layout,
 //! the binds of the GlobalShortcuts portal on niri, sway and Hyprland.
 //!
-//! Detection reads the environment the session exported to the user manager on every call
-//! (the portal may be started before the session imports it), then looks for the IPC
-//! sockets in the runtime directory.
+//! Detection reads the portal's own environment on every call, so it sees what the session
+//! had exported to the user manager when the portal was started, not what it imports later;
+//! then it looks for the IPC sockets in the runtime directory.
 
 pub mod hyprland;
 pub mod sway;

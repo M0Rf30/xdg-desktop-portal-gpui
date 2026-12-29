@@ -134,7 +134,13 @@ impl Capturer {
                 "not known yet"
             }
         );
-        let (server, fd) = eis::Server::start(config, keymap)?;
+        let commands = self.commands.clone();
+        let (server, fd) = eis::Server::start(config, keymap, move || {
+            // Fails when the capture thread has ended, which has no capture left to end.
+            if let Some(commands) = commands {
+                let _ = commands.send(Command::ClientLost);
+            }
+        })?;
         self.send(Command::Grant(config));
         self.send(Command::Attach(server.feed()));
         Ok((server, fd))

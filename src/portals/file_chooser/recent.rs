@@ -11,8 +11,10 @@
 
 use std::{
     ffi::OsString,
+    fs::Permissions,
+    io::Write,
     os::unix::ffi::OsStringExt,
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
@@ -354,8 +356,22 @@ fn remember_in(
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    // The list is the user's history: the replacement is as private as the file it
+    // replaces, and a new one only the user's to read, as GLib makes it.
+    let mode = std::fs::metadata(file).map_or(0o600, |meta| meta.permissions().mode() & 0o777);
     let temporary = file.with_extension("xbel.tmp");
-    std::fs::write(&temporary, serialize(&bookmarks))
+    // One left over from a crash keeps its own mode.
+    let _ = std::fs::remove_file(&temporary);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)
+        .and_then(|mut out| {
+            out.write_all(serialize(&bookmarks).as_bytes())?;
+            // Set on the file: the umask applies to the mode it is created with.
+            out.set_permissions(Permissions::from_mode(mode))
+        })
         .and_then(|()| std::fs::rename(&temporary, file))
         .inspect_err(|_| {
             let _ = std::fs::remove_file(&temporary);
@@ -660,6 +676,24 @@ mod tests {
             std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
             1
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn rewriting_the_list_keeps_who_may_read_it() {
+        let dir = temporary("mode");
+        let file = dir.join("recently-used.xbel");
+        let doc = dir.join("a.txt");
+        std::fs::write(&doc, "x").unwrap();
+        let db = MimeDb::parse("50:text/plain:*.txt\n", "", "");
+        let mode = || std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        let add = || remember_in(&file, "app", std::slice::from_ref(&doc), &db, 100).unwrap();
+
+        add();
+        assert_eq!(mode(), 0o600);
+        std::fs::set_permissions(&file, Permissions::from_mode(0o640)).unwrap();
+        add();
+        assert_eq!(mode(), 0o640);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

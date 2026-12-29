@@ -26,7 +26,7 @@
 //! missed, and the frontend only prompts once per app, so the answer must be explicit.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{BufRead, BufReader, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
@@ -80,6 +80,8 @@ pub struct Portal {
     ui: Ui,
     states: States,
     monitoring: AtomicBool,
+    /// Handles with a Request object exported for a prompt.
+    prompts: Mutex<HashSet<OwnedObjectPath>>,
 }
 
 impl Portal {
@@ -88,6 +90,7 @@ impl Portal {
             ui,
             states: States::default(),
             monitoring: AtomicBool::new(false),
+            prompts: Mutex::default(),
         }
     }
 }
@@ -147,7 +150,22 @@ impl Portal {
             );
             (request::SUCCESS, results)
         };
-        request::run(connection, handle, work).await
+        // The frontend's handle is per check, so apps found together share one. Only one
+        // Request object fits there; the other prompts are shown without one.
+        let first = self
+            .prompts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(handle.clone());
+        if !first {
+            return work.await;
+        }
+        let response = request::run(connection, handle.clone(), work).await;
+        self.prompts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&handle);
+        response
     }
 
     async fn enable_autostart(

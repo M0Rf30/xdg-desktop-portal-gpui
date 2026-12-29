@@ -1,7 +1,7 @@
 //! What the frontend asks for, read from the `a{sv}` options of the three methods into
 //! plain values, and the answer written back.
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, ffi::OsString, path::PathBuf};
 
 use zbus::{OwnedVariant, Variant};
 
@@ -121,7 +121,7 @@ pub struct Spec {
     /// The file being saved over (`SaveFile`).
     pub current_file: Option<PathBuf>,
     /// Names of the files to save (`SaveFiles`).
-    pub files: Vec<String>,
+    pub files: Vec<OsString>,
 }
 
 fn get<T: TryFrom<OwnedVariant>>(options: &Dict, key: &str) -> Option<T> {
@@ -166,7 +166,7 @@ impl Spec {
             // The app proposes a name, not a place: `../x` or `/etc/x` must not leave the
             // folder the dialog shows.
             current_name: get::<String>(options, "current_name")
-                .map(|n| paths::file_name(n.as_bytes(), ""))
+                .and_then(|n| paths::file_name(n.as_bytes(), "").into_string().ok())
                 .filter(|n| !n.is_empty()),
             current_folder: bytes("current_folder"),
             current_file: bytes("current_file"),
@@ -315,7 +315,14 @@ mod tests {
         assert_eq!(spec.current_name.as_deref(), Some("doc.txt"));
         assert_eq!(spec.current_folder, Some(PathBuf::from("/home/me")));
         assert_eq!(spec.current_file, Some(PathBuf::from("/home/me/doc.txt")));
-        assert_eq!(spec.files, ["a.txt", "b"]);
+        assert_eq!(spec.files, ["a.txt", "b"].map(OsString::from));
+    }
+
+    #[test]
+    fn requested_names_that_are_not_utf8_are_kept() {
+        let options = dict(vec![("files", variant(vec![b"caf\xe9.jpg\0".to_vec()]))]);
+        let spec = Spec::from_options(Mode::SaveFiles, "t".into(), &options);
+        assert_eq!(spec.files[0].as_encoded_bytes(), b"caf\xe9.jpg");
     }
 
     #[test]

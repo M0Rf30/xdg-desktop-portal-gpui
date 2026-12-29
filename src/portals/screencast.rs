@@ -34,7 +34,10 @@ mod wayland;
 
 use std::{collections::HashMap, sync::OnceLock};
 
-use zbus::{Array, Connection, OwnedObjectPath, OwnedVariant, Structure, Variant, zvariant::Type};
+use zbus::{
+    Array, Connection, OwnedObjectPath, OwnedVariant, Structure, Variant, message::Header,
+    zvariant::Type,
+};
 
 pub(super) use self::restore::{decode_restore, encode_restore};
 pub(in crate::portals) use self::session::closed_by_compositor;
@@ -48,6 +51,7 @@ use crate::{
     bridge::{Ui, unblock},
     capture, desktop,
     dialog::{self, Unavailable},
+    frontend,
     request::{self, Results},
 };
 
@@ -202,7 +206,8 @@ fn string(dict: &Dict, key: &str) -> Option<String> {
         .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
 }
 
-fn boolean(dict: &Dict, key: &str) -> bool {
+/// The boolean option `key`; false when it is absent or something else.
+pub(super) fn boolean(dict: &Dict, key: &str) -> bool {
     dict.get(key)
         .and_then(|v| bool::try_from(v.try_clone().ok()?).ok())
         .unwrap_or(false)
@@ -213,7 +218,8 @@ fn pair(dict: &Dict, key: &str) -> Option<(i32, i32)> {
     value.downcast::<(i32, i32)>().ok()
 }
 
-fn option_u32(options: &HashMap<String, OwnedVariant>, key: &str) -> Option<u32> {
+/// The `u` option `key`, when there is one.
+pub(super) fn option_u32(options: &HashMap<String, OwnedVariant>, key: &str) -> Option<u32> {
     options
         .get(key)
         .and_then(|v| u32::try_from(v.try_clone().ok()?).ok())
@@ -469,6 +475,7 @@ impl Portal {
     async fn create_session(
         &self,
         #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
         handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         _app_id: String,
@@ -481,13 +488,20 @@ impl Portal {
             if !open_session(
                 &connection_for_work,
                 &sessions,
-                session_handle,
+                session_handle.clone(),
                 State::new(None),
             )
             .await
             {
                 return request::failed();
             }
+            frontend::owns(
+                &connection_for_work,
+                &header,
+                &session_handle,
+                frontend::Kind::Session,
+            )
+            .await;
             let mut results = Results::new();
             results.insert("session_id".into(), variant(session_id));
             (request::SUCCESS, results)

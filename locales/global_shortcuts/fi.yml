@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Paina näppäimiä…"
   clash: "Samat näppäimet kuin toiminnolla ”%{other}”"
   needs_modifier: "Lisää tähän näppäimeen Ctrl, Alt tai Super"
-  missing_include: "niri ei vielä lataa pikanäppäintiedostoa, joten nämä näppäimet eivät toimi. Lisää tämä rivi niri-asetustesi loppuun:"
+  missing_include: "niri ei vielä lataa pikanäppäintiedostoa, joten nämä näppäimet eivät toimi. Lisää tämä rivi niri-asetustesi alkuun, ennen omia pikanäppäimiäsi:"
   unusual_path: "%{compositor} ei voi käskeä ajamaan polkua %{path}, koska sen nimessä on välilyöntejä tai erikoismerkkejä, joten nämä näppäimet eivät toimi. Asenna portaali polkuun, jossa on vain kirjaimia, numeroita ja merkit . _ - / ."
   copy: "Kopioi"
   copied: "Kopioitu"

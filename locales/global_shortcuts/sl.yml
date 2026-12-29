@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "Pritisnite tipke …"
   clash: "Enake tipke kot „%{other}“"
   needs_modifier: "Tej tipki dodajte Ctrl, Alt ali Super"
-  missing_include: "niri še ne naloži datoteke z bližnjicami, zato te tipke ne bodo delovale. Na konec nastavitev niri dodajte to vrstico:"
+  missing_include: "niri še ne naloži datoteke z bližnjicami, zato te tipke ne bodo delovale. Na začetek nastavitev niri, pred svoje bližnjice, dodajte to vrstico:"
   unusual_path: "Okolju %{compositor} ni mogoče naročiti zagona %{path}, ker pot vsebuje presledke ali posebne znake, zato te tipke ne bodo delovale. Namestite portal na pot, sestavljeno samo iz črk, številk in znakov . _ - /."
   copy: "Kopiraj"
   copied: "Kopirano"

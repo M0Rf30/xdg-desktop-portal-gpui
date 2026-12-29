@@ -32,16 +32,14 @@ use futures::{
     stream::{self, BoxStream},
 };
 use zbus::{
-    Connection, OwnedFd, OwnedObjectPath, OwnedVariant, Proxy, Variant,
-    fdo::{self, DBusProxy},
-    message::Header,
+    Connection, OwnedFd, OwnedObjectPath, OwnedVariant, Proxy, Variant, fdo, message::Header,
     object_server::SignalEmitter,
 };
 
 use crate::{
     OBJECT_PATH,
     bridge::{Ui, unblock},
-    desktop,
+    desktop, frontend,
     request::{self, Results, SUCCESS},
 };
 
@@ -84,12 +82,10 @@ struct Held {
 }
 
 struct Inhibition {
-    sender: String,
     held: Held,
 }
 
 struct MonitorSession {
-    sender: String,
     answered: bool,
 }
 
@@ -131,9 +127,8 @@ fn failed(e: impl std::fmt::Display) -> fdo::Error {
 }
 
 impl Hub {
-    /// Creates the hub and starts watching the bus for callers that vanish.
     fn new(connection: &Connection) -> Arc<Self> {
-        let hub = Arc::new(Self {
+        Arc::new(Self {
             connection: connection.clone(),
             system: AsyncMutex::new(None),
             state: Mutex::new(State {
@@ -143,19 +138,7 @@ impl Hub {
                 phase: Phase::Running,
             }),
             monitor: OnceLock::new(),
-        });
-        let watcher = hub.clone();
-        let spawned = std::thread::Builder::new()
-            .name("inhibit-owners".into())
-            .spawn(move || {
-                if let Err(e) = block_on(watch_owners(watcher)) {
-                    log::warn!("cannot watch bus names: {e}");
-                }
-            });
-        if let Err(e) = spawned {
-            log::warn!("cannot start the bus name watcher: {e}");
-        }
-        hub
+        })
     }
 
     async fn system(&self) -> zbus::Result<Connection> {
@@ -258,6 +241,7 @@ impl Hub {
 
     /// Ends the inhibition behind `handle` (Request closed, or its caller gone).
     async fn close_inhibition(&self, handle: &OwnedObjectPath) {
+        frontend::forget(handle);
         let inhibition = lock(&self.state).inhibitions.remove(handle);
         if let Some(inhibition) = inhibition {
             self.release(inhibition.held).await;
@@ -273,6 +257,7 @@ impl Hub {
     }
 
     async fn close_session(&self, handle: &OwnedObjectPath) {
+        frontend::forget(handle);
         let removed = lock(&self.state).sessions.remove(handle).is_some();
         if !removed {
             return;
@@ -294,33 +279,6 @@ impl Hub {
             log::debug!("session {handle} already gone: {e}");
         }
         self.tell_monitor(Command::SessionsChanged);
-    }
-
-    /// Releases everything `sender` holds.
-    async fn release_sender(&self, sender: &str) {
-        let (inhibitions, sessions) = {
-            let state = lock(&self.state);
-            (
-                state
-                    .inhibitions
-                    .iter()
-                    .filter(|(_, i)| i.sender == sender)
-                    .map(|(h, _)| h.clone())
-                    .collect::<Vec<_>>(),
-                state
-                    .sessions
-                    .iter()
-                    .filter(|(_, s)| s.sender == sender)
-                    .map(|(h, _)| h.clone())
-                    .collect::<Vec<_>>(),
-            )
-        };
-        for handle in inhibitions {
-            self.close_inhibition(&handle).await;
-        }
-        for handle in sessions {
-            self.close_session(&handle).await;
-        }
     }
 
     fn tell_monitor(&self, command: Command) {
@@ -377,21 +335,6 @@ impl Hub {
         let handles: Vec<_> = lock(&self.state).sessions.keys().cloned().collect();
         self.send_state(&handles).await;
     }
-}
-
-/// Releases what a caller holds when it drops off the bus.
-async fn watch_owners(hub: Arc<Hub>) -> zbus::Result<()> {
-    let dbus = DBusProxy::new(&hub.connection).await?;
-    let mut changes = dbus.receive_name_owner_changed().await?;
-    while let Some(change) = changes.next().await {
-        let Ok(args) = change.args() else { continue };
-        if args.new_owner().is_none()
-            && let zbus::names::BusName::Unique(name) = args.name()
-        {
-            hub.release_sender(name.as_str()).await;
-        }
-    }
-    Ok(())
 }
 
 /// The logind session of this user: the one of this process, else the user's display session.
@@ -606,7 +549,6 @@ impl Portal {
         options: HashMap<String, OwnedVariant>,
     ) -> fdo::Result<()> {
         let hub = self.hub(connection).clone();
-        let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
         let reason = options
             .get("reason")
             .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
@@ -628,7 +570,6 @@ impl Portal {
             state.inhibitions.insert(
                 handle.clone(),
                 Inhibition {
-                    sender,
                     held: Held::default(),
                 },
             );
@@ -648,6 +589,7 @@ impl Portal {
                 return Err(failed(format!("cannot export request {handle}: {e}")));
             }
         }
+        frontend::owns(connection, &header, &handle, frontend::Kind::Request).await;
 
         let held = match hub.acquire(flags, &who, &reason).await {
             Ok(held) => held,
@@ -682,7 +624,6 @@ impl Portal {
         _window: String,
     ) -> u32 {
         let hub = self.hub(connection).clone();
-        let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
         let (response, _) = request::run(connection, handle, async {
             {
                 let mut state = lock(&hub.state);
@@ -691,13 +632,9 @@ impl Portal {
                     log::warn!("session {session_handle} already exists");
                     return request::failed();
                 }
-                state.sessions.insert(
-                    session_handle.clone(),
-                    MonitorSession {
-                        sender,
-                        answered: false,
-                    },
-                );
+                state
+                    .sessions
+                    .insert(session_handle.clone(), MonitorSession { answered: false });
             }
             let session = Session {
                 hub: hub.clone(),
@@ -721,6 +658,13 @@ impl Portal {
                     return request::failed();
                 }
             }
+            frontend::owns(
+                connection,
+                &header,
+                &session_handle,
+                frontend::Kind::Session,
+            )
+            .await;
             hub.start_monitor();
             hub.tell_monitor(Command::SessionsChanged);
 

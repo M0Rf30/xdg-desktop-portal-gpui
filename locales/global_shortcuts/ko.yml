@@ -11,7 +11,7 @@ global_shortcuts:
   press_keys: "키를 누르세요…"
   clash: "“%{other}”와(과) 같은 키"
   needs_modifier: "이 키에 Ctrl, Alt 또는 Super를 추가하세요"
-  missing_include: "niri가 아직 바로 가기 파일을 불러오지 않으므로 이 키들은 작동하지 않습니다. niri 설정 파일 끝에 다음 줄을 추가하세요:"
+  missing_include: "niri가 아직 바로 가기 파일을 불러오지 않으므로 이 키들은 작동하지 않습니다. niri 설정 파일 맨 위, 직접 지정한 단축키보다 앞에 다음 줄을 추가하세요:"
   unusual_path: "%{compositor}에서 %{path}을(를) 실행하도록 지정할 수 없습니다. 이름에 공백이나 특수 문자가 있어 이 키들은 작동하지 않습니다. 포털을 영문자, 숫자, . _ - / 만으로 이루어진 경로에 설치하세요."
   copy: "복사"
   copied: "복사함"
